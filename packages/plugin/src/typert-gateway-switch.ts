@@ -193,8 +193,9 @@ export class TypertGatewaySwitch {
   }
 
   /** Keep the selected authority after transport loss; only explicit exit returns local. */
-  disconnectRemote(): void {
-    if (this.remoteInvoke === undefined) return
+  disconnectRemote(target?: { deviceId: string; name: string }): void {
+    if (this.remoteInvoke === undefined && target === undefined) return
+    if (target !== undefined) this.target = { ...target }
     const error = () => Object.assign(new Error('The Remote connection was lost. Reconnect to continue.'), {
       isDSHRemoteError: true as const,
       code: 'remote/disconnected',
@@ -360,6 +361,8 @@ function endpointOf(request: TypertGatewayRequest): string {
 }
 
 function isLocalOnlyEndpoint(endpoint: string): boolean {
+  // The browser watches its own Desktop bundle graph even in Remote mode.
+  if (endpoint === 'pluginEvents/follow') return true
   const separator = endpoint.indexOf('/')
   return separator > 0 && LOCAL_ONLY_NAMESPACES.has(endpoint.slice(0, separator))
 }

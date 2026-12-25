@@ -1,5 +1,5 @@
 import type { CatalogState } from './virtual-catalog.js'
-import { nativeVisibleWorkspaces, nativeWorkspace } from './virtual-catalog.js'
+import { nativeWorkspaceBaseline } from './virtual-catalog.js'
 import type { PendingApproval } from './virtual-contract.js'
 import {
   AsyncValueQueue,
@@ -28,17 +28,16 @@ export class CodexEventCarrier {
   constructor(private readonly context: CodexEventCarrierContext) {}
 
   async workspaceFollow(signal: AbortSignal): Promise<AsyncIterable<unknown>> {
-    const queue = new AsyncValueQueue(signal)
-    this.context.workspaceStreams.add(queue)
     const catalog = await this.context.refreshCatalog(signal)
+    signal.throwIfAborted()
+    const queue = new AsyncValueQueue(signal)
     queue.push({
       type: 'baseline',
-      value: {
-        items: nativeVisibleWorkspaces(catalog, this.context.selectedWorkspaceId).map(nativeWorkspace),
-        archivedSessionIds: catalog.sessions.filter(item => item.archived).map(item => item.id),
-        pinnedSessionIds: [],
-      },
+      value: nativeWorkspaceBaseline(catalog, this.context.selectedWorkspaceId),
     })
+    // A draft may finish while the catalog is loading. Only publish
+    // incremental updates once the native controller has a baseline queued.
+    this.context.workspaceStreams.add(queue)
     return queue.iterate(() => this.context.workspaceStreams.delete(queue))
   }
 
@@ -57,11 +56,12 @@ export class CodexEventCarrier {
   }
 
   async remoteEvents(signal: AbortSignal): Promise<AsyncIterable<unknown>> {
+    const home = (await this.context.currentCatalog(signal)).workspaces[0]?.path ?? '/'
+    signal.throwIfAborted()
     const queue = new AsyncValueQueue(signal)
     const clientId = `codex-events:${this.context.host.deviceId}:${Date.now().toString(36)}`
-    this.context.eventStreams.set(clientId, queue)
-    const home = (await this.context.currentCatalog(signal)).workspaces[0]?.path ?? '/'
     queue.push({ type: 'ready', clientId, host: { home } })
+    this.context.eventStreams.set(clientId, queue)
     return queue.iterate(() => this.context.eventStreams.delete(clientId))
   }
 

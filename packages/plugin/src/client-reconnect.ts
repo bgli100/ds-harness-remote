@@ -1,3 +1,4 @@
+import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import type { ResolvedConfig } from './config.js'
 
 /** Retry only carrier establishment, never an RPC or an outgoing user action. */
@@ -11,23 +12,26 @@ export class ClientReconnect {
     this.pending = undefined
   }
 
-  start(connect: (signal: AbortSignal) => Promise<void>, error?: Error): void {
+  start(connect: (signal: AbortSignal) => Promise<void>, error?: Error, preferPrivateTurn = false): void {
     this.cancel()
-    if (!this.config.enabled || !canReconnect(error)) return
+    // A gateway can mark the old connection ID as permanently gone. That
+    // verdict ends the old carrier and still permits a fresh authenticated dial.
+    const retired = error !== undefined && 'code' in error && error.code === 'CONNECTION_NOT_FOUND'
+    if (!this.config.enabled || (!retired && !canReconnect(error))) return
     const pending = new AbortController()
     this.pending = pending
-    void this.run(connect, pending).finally(() => {
+    void this.run(connect, pending, preferPrivateTurn).finally(() => {
       if (this.pending === pending) this.pending = undefined
     })
   }
 
-  private async run(connect: (signal: AbortSignal) => Promise<void>, pending: AbortController): Promise<void> {
-    // Every retry, including the first, waits a full-jitter draw from
-    // [0, maxDelayMs]: a tight retry loop against a failing carrier is
-    // impossible, while a short blip still recovers quickly on average.
-    // `jitter` is not applied on top of full jitter.
+  private async run(connect: (signal: AbortSignal) => Promise<void>, pending: AbortController, preferPrivateTurn: boolean): Promise<void> {
+    // A dedicated LAN relay gets one prompt recovery attempt. Repeated
+    // failures use the normal full-jitter window.
+    let delayCap = preferPrivateTurn ? 1_000 : this.config.maxDelayMs
     while (!pending.signal.aborted) {
-      const delay = Math.random() * this.config.maxDelayMs
+      const delay = Math.random() * delayCap
+      delayCap = this.config.maxDelayMs
       await new Promise<void>(resolve => {
         const finish = () => {
           clearTimeout(timer)
@@ -60,4 +64,47 @@ function canReconnect(error: unknown): boolean {
     'P2P_FAILED', 'TURN_UNAVAILABLE', 'RELAY_UNAVAILABLE', 'RATE_LIMITED', 'SLOW_CONSUMER', 'INTERNAL_ERROR',
   ].includes(String(failure.code))) return false
   return failure.retryable !== false
+}
+
+/** A connected socket or ICE state can outlive the authenticated data path. */
+export function monitorPeerChannel(
+  client: Pick<RemoteClientCore, 'rpc' | 'onClose'>,
+  onUnresponsive: () => void,
+  { intervalMs, timeoutMs } = { intervalMs: 10_000, timeoutMs: 5_000 },
+): void {
+  const lifetime = new AbortController()
+  let timer: ReturnType<typeof setTimeout>
+  let misses = 0
+  const stop = () => {
+    clearTimeout(timer)
+    lifetime.abort()
+    unsubscribe()
+  }
+  const unsubscribe = client.onClose(stop)
+
+  async function probe(): Promise<void> {
+    try {
+      await client.rpc('harness.transport.describe', {}, lifetime.signal, { timeoutMs })
+      misses = 0
+    } catch (error) {
+      if (lifetime.signal.aborted) return
+      // A Host error response still proves that the data channel delivered a reply.
+      if (error instanceof Error && 'code' in error && error.code === 'RPC_TIMEOUT') misses += 1
+      else misses = 0
+    }
+    if (lifetime.signal.aborted) return
+    if (misses >= 2) {
+      stop()
+      onUnresponsive()
+      return
+    }
+    schedule()
+  }
+
+  function schedule(): void {
+    timer = setTimeout(() => { void probe() }, intervalMs)
+    timer.unref()
+  }
+
+  schedule()
 }

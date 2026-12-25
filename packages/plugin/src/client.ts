@@ -34,6 +34,11 @@ import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from './sidebar-entry.j
 import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
 import { installWorkspaceDownload, type WorkspaceDownloadMenus } from './client/workspace-download.js'
+import { installCodexSessionMenu, type CodexSessionMenus } from './client/codex-session-menu.js'
+import { installCodexEmptyHistoryRecovery } from './client/codex-empty-history.js'
+import { installCodexWorkspaceSync } from './client/codex-workspace-follow.js'
+import { installCodexPromptNoticeOnce } from './client/codex-prompt-notice.js'
+import { createCodexWeeklyQuotaPill } from './client/codex-weekly-quota.js'
 import { installMessageFilePreview, type MessageFileConversation, type MessageFileSidebar } from './client/message-file-preview.js'
 import { createLanWebProbe } from './client/lan-web.js'
 import { subscribeRemoteRecovery } from './client-recovery.js'
@@ -131,6 +136,7 @@ window.__ModuleLoader__.load({
     const RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal)
     const RemoteProgressView = createRemoteProgressView(React)
     const RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal)
+    const CodexWeeklyQuotaPill = createCodexWeeklyQuotaPill(React)
     const inject = [
       'connection', 'slots', 'locale', 'workspaces', 'sessions',
     ]
@@ -477,10 +483,24 @@ window.__ModuleLoader__.load({
       })
       ctx.effect(() => () => statusFeed.close(), 'ds-harness-remote: status stream')
       ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), 'ds-harness-remote: carrier recovery')
+      if (!isHostcTunnel) {
+        const model = ctx.workspaces.list as typeof ctx.workspaces.list & Parameters<typeof installCodexWorkspaceSync>[1]
+        if (typeof model.replaceBaseline === 'function') {
+          ctx.effect(() => installCodexWorkspaceSync(statusFeed, model), 'ds-harness-remote: Codex workspace updates')
+        }
+      }
+      if (!isHostcTunnel) ctx.effect(() => installCodexPromptNoticeOnce(statusFeed, ctx.sessions), 'ds-harness-remote: Codex prompt notices')
       if (!isHostcTunnel) ctx.inject(['contextMenus'], menuContext => {
-        const menus = menuContext.get<WorkspaceDownloadMenus>('contextMenus')
+        const menus = menuContext.get<WorkspaceDownloadMenus & CodexSessionMenus>('contextMenus')
         if (typeof menus?.register !== 'function') return
         menuContext.effect(() => installWorkspaceDownload(menus, statusFeed, control, t), 'ds-harness-remote: stream original files')
+        menuContext.effect(() => installCodexSessionMenu(menus, statusFeed, control, t, sessionId => {
+          if (!(ctx.sessions.retainInfo?.(sessionId).getSnapshot().retainedBy.mainView ?? 0)) return
+          const navigation = menuContext.get<{ openSession(id: string): void; startSession?(workspaceId?: string): void }>('uiWorkspace')
+          const replacement = ctx.sessions.list.getSnapshot().ids.find(id => id !== sessionId && id.startsWith('codex:'))
+          if (replacement !== undefined) navigation?.openSession(replacement)
+          else navigation?.startSession?.()
+        }), 'ds-harness-remote: Codex session menu')
       })
       ctx.inject(['uiConversation', 'sidebarRight'], previewContext => {
         const conversation = previewContext.get<MessageFileConversation>('uiConversation')
@@ -493,6 +513,7 @@ window.__ModuleLoader__.load({
         let unsubscribeWorkspaces: (() => void) | undefined
         let unsubscribeSessions: (() => void) | undefined
         let selection: RemoteWorkspaceSelection | undefined
+        let restoringSession = false
         let opening = false
 
         const reconcile = (): void => {
@@ -502,10 +523,11 @@ window.__ModuleLoader__.load({
           if (!workspacesReady(workspaceSnapshot)
             || !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId)) return
           const sessionSnapshot = ctx.sessions.list.getSnapshot()
-          if (pending.sessionId !== undefined && sessionSnapshot.phase !== 'ready'
-            && !sessionSnapshot.ids.includes(pending.sessionId)) return
+          if (pending.sessionId !== undefined && !sessionSnapshot.ids.includes(pending.sessionId)
+            && (restoringSession || sessionSnapshot.phase !== 'ready')) return
 
           opening = true
+          selection = undefined
           unsubscribeWorkspaces?.()
           unsubscribeSessions?.()
           unsubscribeWorkspaces = undefined
@@ -518,13 +540,15 @@ window.__ModuleLoader__.load({
             : ctx.workspaces.connectWorkspace(workspaceId)
           const { notification, ...selectionToConsume } = pending
           const listed = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
+          const alreadyOpen = restoringSession && listed
+            && Boolean(ctx.sessions.retainInfo?.(pending.sessionId!).getSnapshot().retainedBy.mainView)
           // A workspace default must never stand in for the notification target.
           const open = listed ? Promise.resolve(pending.sessionId!)
             : notification ? Promise.reject(new Error('Session unavailable'))
               : connectWorkspace(pending.workspaceId)
           void open.then(async sessionId => {
             if (disposed) return
-            await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation)
+            if (!alreadyOpen) await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation)
             if (disposed) return
             window.sessionStorage.removeItem(pendingWorkspaceSelectionKey)
             await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control)
@@ -535,17 +559,29 @@ window.__ModuleLoader__.load({
               window.sessionStorage.removeItem(pendingWorkspaceSelectionKey)
               window.alert(t('taskNotifyOpenFailed'))
             } else console.warn('remote workspace selection failed')
+          }).finally(() => {
+            opening = false
+            reconcile()
           })
         }
 
         let statusHandled = false
+        let recoveryGeneration: number | undefined
         const unsubscribeStatus = statusFeed.subscribe(status => {
-          if (disposed || statusHandled || status.controlUnavailable === true) return
+          if (disposed || status.controlUnavailable === true) return
+          const recovered = statusHandled && status.connected === true && status.mode === 'remote'
+            && status.recoveryGeneration !== undefined && status.recoveryGeneration !== recoveryGeneration
+          if (statusHandled && !recovered) return
+          const pending = statusHandled ? status.workspaceSelection
+            : mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
           statusHandled = true
-          const pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
+          recoveryGeneration = status.recoveryGeneration
           if (status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
           selection = pending
+          restoringSession = recovered
+          unsubscribeWorkspaces?.()
+          unsubscribeSessions?.()
           unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile)
           unsubscribeSessions = ctx.sessions.list.subscribe(reconcile)
           reconcile()
@@ -595,6 +631,18 @@ window.__ModuleLoader__.load({
       ctx.effect(() => installHeaderOverlayClearance(), 'ds-harness-remote: titlebar overlay clearance')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
       if (!isHostcTunnel) {
+        ctx.effect(() => installCodexEmptyHistoryRecovery(statusFeed, ctx.sessions), 'ds-harness-remote: Codex history recovery')
+        const readQuota = async (targetDeviceId: string) =>
+          (await control<{ weeklyQuota: { usedPercent: number; resetsAt: number | null } | null }>(
+            'codex.weeklyQuota', { targetDeviceId })).weeklyQuota ?? null
+        const locale = () => ctx.locale.getLocale().active
+        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+          name: 'conversation.composer.dock',
+          id: 'ds-harness-remote-codex-weekly-quota',
+          order: 0.5,
+          locale: localeNamespace,
+          inject: () => ({ statusFeed, readQuota, locale }),
+        }, CodexWeeklyQuotaPill))
         ctx.effect(() => installTaskNotifications({
           statusFeed,
           control,

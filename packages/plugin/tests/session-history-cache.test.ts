@@ -56,6 +56,20 @@ function withThrowingGetter<T extends Record<string, unknown>>(base: T, message 
 }
 
 describe('session-history-cache fast cloner and slice-first truncation', () => {
+  it('starts a fresh Codex history read when a session reopens before its cancelled read settles', async () => {
+    const cache = new CodexSessionHistoryCache()
+    const old = new AbortController()
+    let finishOld!: (page: CodexNativeHistoryPage) => void
+    const cancelled = cache.runSingleFlightPage('thread', 'v3', {}, old.signal,
+      () => new Promise(resolve => { finishOld = resolve }))
+    const rejected = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+    old.abort()
+    await expect(cache.runSingleFlightPage('thread', 'v3', {}, undefined,
+      async () => makeCodexPage('thread', 12))).resolves.toMatchObject({ cursor: 12 })
+    finishOld(makeCodexPage('thread', 11))
+    await rejected
+  })
+
   it('enforces deep caller-mutation isolation across read, write, and backfill', async () => {
     await runScenarios([
       {

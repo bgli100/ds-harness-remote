@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { codexToolImageSources } from '@ds-harness-remote/protocol'
 
 type JsonRecord = Record<string, unknown>
@@ -52,6 +53,15 @@ export function contentBlocks(value: unknown, attachmentSeed: string): JsonRecor
     if (text !== undefined) blocks.push({ type: block.type === 'reasoning' ? 'reasoning' : 'text', text })
   }
   return blocks
+}
+
+export function promptDigest(content: unknown): string {
+  const hash = createHash('sha256')
+  for (const block of contentBlocks(content, '')) {
+    const payload = block.type === 'image' ? string(block.data) ?? '' : string(block.text) ?? ''
+    hash.update(`${block.type}:${block.mediaType ?? ''}:${payload.length}:`).update(payload)
+  }
+  return hash.digest('hex')
 }
 
 function imageContentBlock(block: JsonRecord, attachmentSeed: string, index: number): JsonRecord | undefined {
@@ -128,7 +138,7 @@ function base64ByteLength(value: string): number {
   return Math.max(1, Math.floor(value.length * 3 / 4) - padding)
 }
 
-function imageDimensions(mediaType: string, data: string): { width: number; height: number } {
+export function imageDimensions(mediaType: string, data: string): { width: number; height: number } {
   const bytes = base64PrefixBytes(data, 256 * 1024)
   const parsed = mediaType === 'image/png'
     ? pngDimensions(bytes)

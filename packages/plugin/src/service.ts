@@ -1,3 +1,4 @@
+import { uploadRemoteBuffer } from './remote-file-upload.js'
 import { ACP_FORK_MESSAGE_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY } from '@ds-harness-remote/protocol'
 import { DshWebLanPeer } from './dsh-web-lan.js'
 import { DshWebPeer, type DshWebRuntime } from './dsh-web-host.js'
@@ -313,12 +314,22 @@ export class HostPluginRuntime {
             botAllowed,
           )
         : undefined
+      const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
+          peerGateway,
+          () => harnessSessionGeneration(this.harnessVersion) === 'v3',
+          threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+          (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
+          lookupHarnessSessionRoot,
+        ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload)
       if (codex && harnessRemote && peerGateway) {
         const dsh = harnessSessionGeneration(this.harnessVersion) === 'v3' ? { bridge: harnessRemote, gateway: peerGateway } : undefined
         const toggle = (enabled: boolean) => {
           if (enabled === Boolean(hive)) return
           hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh,
-            () => this.codex.hiveWorkspaceRoots(context.connectionId)) : undefined
+            () => this.codex.hiveWorkspaceRoots(context.connectionId),
+            (threadId, name, bytes, signal, assertCurrent) => uploadRemoteBuffer({
+              rpc: (method, params) => workspaceUpload.call(method, params),
+            }, 'codex:' + threadId, name, bytes, signal, assertCurrent)) : undefined
           harnessRemote.setHive(hive)
         }
         this.hivePeers.set(toggle, () => hive)
@@ -349,13 +360,6 @@ export class HostPluginRuntime {
           () => this.remoteRpcAllowlist.allowsHttp(body.packageName, body.endpoint), signal)),
         botAllowed,
       )
-      const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
-          peerGateway,
-          () => harnessSessionGeneration(this.harnessVersion) === 'v3',
-          threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-          (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
-          lookupHarnessSessionRoot,
-        ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload)
       const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
         peerGateway,
         () => harnessSessionGeneration(this.harnessVersion) === 'v3',

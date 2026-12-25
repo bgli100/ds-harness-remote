@@ -2,6 +2,38 @@ import { DirectPreferredRace } from '@ds-harness-remote/webrtc'
 import type { AdaptiveTransport, AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 
 type Attempt = 'direct' | 'turn' | 'relay'
+
+export async function connectPrivateTurn(
+  create: (hooks: Partial<AdaptiveTransportOptions>) => AdaptiveTransport,
+  signal?: AbortSignal,
+): Promise<AdaptiveTransport | undefined> {
+  const budget = new AbortController()
+  const timer = setTimeout(() => budget.abort(), 4_500)
+  const attemptSignal = signal === undefined ? budget.signal : AbortSignal.any([signal, budget.signal])
+  let transport: AdaptiveTransport | undefined
+  let selected = false
+  try {
+    signal?.throwIfAborted()
+    transport = create({ signal: attemptSignal, failOnWebRtcFallback: true, negotiateTimeoutMs: 3_000 })
+    await transport.connect()
+    signal?.throwIfAborted()
+    selected = transport.getStats().mode === 'TURN'
+    return selected ? transport : undefined
+  } catch (error) {
+    signal?.throwIfAborted()
+    const code = error instanceof Error && 'code' in error ? error.code : undefined
+    if (!budget.signal.aborted && ![
+      'CAPABILITY_NOT_SUPPORTED', 'RTC_NEGOTIATION_FAILED', 'TRANSPORT_SETUP_FAILED',
+      'TRANSPORT_CLOSED', 'CONNECTION_FAILED',
+    ].includes(String(code))) throw error
+    if (error instanceof Error && 'rediscoverGateway' in error && error.rediscoverGateway === true) throw error
+    return undefined
+  } finally {
+    clearTimeout(timer)
+    if (!selected) await transport?.close()
+  }
+}
+
 /** Prepare data paths only. The caller starts Noise once, on the winner. */
 export async function connectPreferredTransport(
   create: (attempt: Attempt, hooks: Partial<AdaptiveTransportOptions>) => AdaptiveTransport,

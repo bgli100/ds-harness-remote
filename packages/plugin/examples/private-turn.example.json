@@ -1,0 +1,6 @@
+{
+  "peerDeviceId": "<paired-peer-device-id>",
+  "url": "turn:<private-turn-ipv4>:3478?transport=tcp",
+  "username": "<turn-username>",
+  "credential": "<turn-password>"
+}

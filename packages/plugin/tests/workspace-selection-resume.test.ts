@@ -34,7 +34,7 @@ async function resumeSelection(input: {
   vi.stubGlobal('document', {
     baseURI: 'http://localhost:3000/',
     head: { append: vi.fn() },
-    body: {},
+    body: { querySelectorAll: () => [] },
     documentElement: {
       classList: { toggle: vi.fn(), remove: vi.fn() },
       hasAttribute: () => false,

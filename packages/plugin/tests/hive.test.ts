@@ -1,3 +1,8 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { uploadRemoteBuffer } from '../src/remote-file-upload.js'
+import { WorkspaceUploadHost } from '../src/workspace-upload.js'
 import { describe, expect, it, vi } from 'vitest'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { SafeLogger } from '../src/logging.js'
@@ -54,6 +59,283 @@ describe('DSH Go Hive', () => {
     expect(on.codex.call).not.toHaveBeenCalled()
     expect(on.acp.call).not.toHaveBeenCalled()
     expect(on.acp.callHive).not.toHaveBeenCalled()
+  })
+
+  it('projects Codex models and their reasoning levels and passes Go selections to the next turn', async () => {
+    const { bridge, codex, hive } = fixture()
+    const row = (model: string, displayName: string, defaultReasoningEffort: string, efforts: string[]) => ({
+      model, displayName, defaultReasoningEffort,
+      supportedReasoningEfforts: efforts.map(reasoningEffort => ({ reasoningEffort })),
+    })
+    codex.call.mockImplementation(async ({ method }) => {
+      if (method === 'thread/start') return { thread: { id: 't1', cwd: '/work' }, model: 'default', reasoningEffort: 'high' }
+      if (method === 'model/list') return { data: [
+        { ...row('default', 'Default', 'medium', ['medium', 'high']), isDefault: true },
+        row('alternate', 'Alternate', 'low', ['low', 'persistent']),
+        { model: 'hidden', hidden: true },
+      ] }
+      if (method === 'turn/start') return { turn: { id: 'turn1' } }
+      throw new Error('unexpected method')
+    })
+    const key = 'codex/t1'
+    const invoke = (request: unknown) => bridge.call(call(request))
+    expect(await invoke({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: '/work' } }))
+      .toMatchObject({ value: { ok: true, result: { key, capabilities: {
+        models: { current: 'default', options: [{ id: 'default', label: 'Default' }, { id: 'alternate', label: 'Alternate' }] },
+        effort: { current: 'high', levels: [{ id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }] },
+      } } } })
+    expect(await invoke({ op: 'model', key, model: 'hidden' }))
+      .toMatchObject({ value: { result: { kind: 'unavailable' } } })
+    expect(await invoke({ op: 'model', key, model: 'alternate' }))
+      .toMatchObject({ value: { result: { kind: 'switched' } } })
+    expect(await invoke({ op: 'attach', key, feed: true }))
+      .toMatchObject({ value: { result: { capabilities: {
+        models: { current: 'alternate' }, effort: { current: null, levels: [{ id: 'low' }, { id: 'persistent' }] },
+      } } } })
+    expect(await invoke({ op: 'effort', key, effort: 'high' })).toMatchObject({ value: { ok: false } })
+    expect(await invoke({ op: 'effort', key, effort: 'persistent' })).toMatchObject({ value: { ok: true } })
+    expect(await invoke({ op: 'attach', key, feed: true }))
+      .toMatchObject({ value: { result: { capabilities: { effort: { current: 'persistent' } } } } })
+    expect(await invoke({ op: 'submit', key, input: { text: 'hello', clientMessageId: 'm1' } }))
+      .toMatchObject({ value: { result: { accepted: true } } })
+    expect(codex.call).toHaveBeenLastCalledWith({ method: 'turn/start', params: {
+      threadId: 't1', model: 'alternate', effort: 'persistent', input: [{ type: 'text', text: 'hello' }],
+    } })
+    hive.consume({ streamId: codex.openStream.mock.calls[0]![0].streamId,
+      frame: { method: 'turn/completed', params: { turn: { id: 'turn1', status: 'completed' } } } })
+    expect(await invoke({ op: 'effort', key, effort: null })).toMatchObject({ value: { ok: true } })
+    expect(await invoke({ op: 'submit', key, input: { text: 'again', clientMessageId: 'm2' } }))
+      .toMatchObject({ value: { result: { accepted: true } } })
+    expect(codex.call).toHaveBeenLastCalledWith({ method: 'turn/start', params: {
+      threadId: 't1', model: 'alternate', effort: 'low', input: [{ type: 'text', text: 'again' }],
+    } })
+    await bridge.closeAll()
+  })
+
+  it('steers the active turn and sends a follow-up once that turn completes', async () => {
+    const { hive, codex } = fixture()
+    const send = (request: unknown) => hive.call(envelope(request))
+    codex.call.mockImplementation(async ({ method }) => {
+      if (method === 'thread/start') return { thread: { id: 'session', cwd: '/work' } }
+      if (method === 'model/list') return { data: [] }
+      if (method === 'turn/start') return { turn: { id: 'first' } }
+      if (method === 'turn/steer') return { turnId: 'first' }
+      if (method === 'thread/read') return { thread: { id: 'session' } }
+      throw new Error('unexpected method')
+    })
+    await send({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: '/work' } })
+    const key = 'codex/session'
+    const input = (clientMessageId: string) => ({ clientMessageId, text: clientMessageId })
+    const request = (id: string, placement: string) => ({ op: 'submit', key, placement, input: input(id) })
+    expect(await send(request('too-soon', 'steer'))).toMatchObject({ result: { accepted: false, dropped: true } })
+    expect(await send(request('start', 'turn'))).toMatchObject({ result: { accepted: true } })
+    expect(await send(request('insert', 'steer'))).toMatchObject({ result: { accepted: true } })
+    expect(codex.call).toHaveBeenLastCalledWith({ method: 'turn/steer', params: {
+      threadId: 'session', expectedTurnId: 'first', input: [{ type: 'text', text: 'insert' }],
+    } })
+    expect(await send(request('after', 'followup'))).toMatchObject({ result: { accepted: true } })
+    expect(await send(request('after', 'followup'))).toMatchObject({ result: { accepted: false } })
+    const frame = (method: string, params: unknown) =>
+      hive.consume({ streamId: codex.openStream.mock.calls[0]![0].streamId, frame: { method, params } })
+    frame('thread/tokenUsage/updated', { turnId: 'first', tokenUsage: {
+      total: { inputTokens: 50, outputTokens: 12 },
+      last: { inputTokens: 8, outputTokens: 2 }, modelContextWindow: 100,
+    } })
+    expect(await send({ op: 'context', key, detail: 'full' })).toMatchObject({ result: { used: 10, max: 100 } })
+    frame('turn/completed', { turn: { id: 'first', status: 'completed' } })
+    await vi.waitFor(() => expect(codex.call).toHaveBeenLastCalledWith({ method: 'turn/start', params: {
+      threadId: 'session', input: [{ type: 'text', text: 'after' }],
+    } }))
+    expect(codex.call.mock.calls.filter(([req]) => req.method === 'turn/start')).toHaveLength(2)
+    hive.close()
+  })
+
+  it.each([
+    { status: 'idle', mutation: 'turn/start' },
+    { status: 'active', mutation: 'turn/steer' },
+  ])('delivers a Go steer request when the feed missed the Host state $status', async ({ status, mutation }) => {
+    const { hive, codex } = fixture()
+    const send = (request: unknown) => hive.call(envelope(request))
+    const thread = { id: 'session', cwd: '/work', status: { type: status }, turns: status === 'active'
+      ? [{ id: 'active-turn', status: 'inProgress', items: [] }] : [] }
+    const page = paginateCodexNativeHistory(projectCodexNativeHistory(thread, 'codex:session'), { maxMessages: 1 })
+    codex.call.mockImplementation(async ({ method }) => {
+      if (method === 'thread/start' || method === 'thread/read') return { thread }
+      if (method === 'model/list') return { data: [] }
+      if (method === 'dsh/sessionHistory') return page
+      if (method === 'turn/start') return { turn: { id: 'new-turn' } }
+      if (method === 'turn/steer') return { turnId: 'active-turn' }
+      throw new Error('unexpected method')
+    })
+    try {
+      await expect(send({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: thread.cwd } }))
+        .resolves.toMatchObject({ result: { status: 'idle' } })
+      const request = { op: 'submit', key: 'codex/session', placement: 'steer', input: { clientMessageId: 'message', text: 'hi' } }
+      await expect(send(request)).resolves.toMatchObject({ result: { accepted: true } })
+      await expect(send(request)).resolves.toMatchObject({ result: { accepted: false } })
+      const sent = codex.call.mock.calls.filter(([call]) => call.method === 'turn/start' || call.method === 'turn/steer')
+      expect(sent).toEqual([[{ method: mutation, params: { threadId: thread.id, input: [{ type: 'text', text: 'hi' }],
+        ...(status === 'active' ? { expectedTurnId: 'active-turn' } : {}),
+      } }]])
+    } finally {
+      hive.close()
+    }
+  })
+
+  it('defers a Codex permission change until the active turn ends and confirms it before submitting queued input', async () => {
+    const { hive, codex } = fixture()
+    const send = (request: unknown) => hive.call(envelope(request))
+    const thread = { id: 'hi', cwd: '/project' }
+    let confirm!: (value: unknown) => void
+    const pending = new Promise(resolve => { confirm = resolve })
+    codex.call.mockImplementation(async ({ method }) => {
+      if (method === 'thread/start') return { thread, sandbox: 'workspace-write', approvalPolicy: 'on-request' }
+      if (method === 'model/list') return { data: [] }
+      if (method === 'turn/start') return { turn: { id: 'active' } }
+      if (method === 'thread/resume') return pending
+      throw new Error('unexpected method')
+    })
+    const key = 'codex/hi'
+    const attach = { op: 'attach', key, feed: true }
+    try {
+      await send({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: thread.cwd } })
+      await send({ op: 'submit', key, input: { clientMessageId: 'image', text: '',
+        images: [{ mediaType: 'image/png', base64: 'aW1hZ2U=' }] } })
+      await expect(send({ op: 'mode', key, mode: 'full-access' })).resolves.toMatchObject({
+        ok: true, result: { mode: 'full-access', deferred: true },
+      })
+      await expect(send(attach)).resolves.toMatchObject({ result: { status: 'running', capabilities: { modes: { current: 'auto' } } } })
+      expect(codex.call.mock.calls.some(([request]) => request.method === 'thread/resume')).toBe(false)
+      await send({ op: 'submit', key, placement: 'followup', input: { clientMessageId: 'next', text: 'next' } })
+      const { streamId } = codex.openStream.mock.calls[0]![0]
+      hive.consume({ streamId, frame: { method: 'turn/completed', params: { turn: { id: 'active', status: 'completed' } } } })
+      expect(codex.call).toHaveBeenLastCalledWith({ method: 'thread/resume', params: { threadId: 'hi', permissionPreset: 'danger-full-access' } })
+      await expect(send(attach)).resolves.toMatchObject({ result: { status: 'idle', capabilities: { modes: { current: 'auto' } } } })
+      confirm({ thread, sandbox: 'danger-full-access', approvalPolicy: 'never' })
+      await vi.waitFor(() => expect(codex.call).toHaveBeenLastCalledWith({ method: 'turn/start', params: {
+        threadId: 'hi', input: [{ type: 'text', text: 'next' }],
+      } }))
+      await expect(send(attach)).resolves.toMatchObject({ result: { capabilities: { modes: { current: 'full-access' } } } })
+    } finally {
+      confirm({ thread })
+      hive.close()
+    }
+  })
+
+  it('sends Go images and publishes chunked file attachments through workspace authority', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-hive-files-'))
+    const writer = new WorkspaceUploadHost(async id => id === 'codex:session' ? root : undefined)
+    const imageData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lJihxwAAAABJRU5ErkJggg=='
+    const backend = { call: vi.fn(async ({ method }) => {
+      if (method === 'thread/start') return { thread: { id: 'session', cwd: root } }
+      if (method === 'model/list') return { data: [] }
+      if (method === 'turn/start') return { turn: { id: 'first' } }
+      if (method === 'turn/steer') return { turnId: 'first' }
+      if (method === 'dsh/sessionAttachment') return { data: imageData }
+      throw new Error('unexpected method')
+    }), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
+    const hive = new HiveHost(backend, () => true, undefined, undefined, undefined, undefined,
+      (id, name, bytes, signal, assertCurrent) => uploadRemoteBuffer({
+        rpc: (method, params) => writer.call(method, params),
+      }, 'codex:' + id, name, bytes, signal, assertCurrent))
+    const send = (request: unknown) => hive.call(envelope(request))
+    const abort = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), abort.signal)[Symbol.asyncIterator]()
+    try {
+      await writeFile(join(root, 'source.txt'), 'existing')
+      const opened = await send({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: root } })
+      expect(opened).toMatchObject({ result: { capabilities: { images: { maxMessageImageBytes: 2 * 1024 * 1024 } } } })
+      const key = 'codex/session'
+      const data = (text: string) => Buffer.from(text).toString('base64')
+      const part = { op: 'put-file', key, name: 'source.txt' }
+      const first = await send({ ...part, data: data('first'), more: true })
+      expect(first).toMatchObject({ ok: true, result: { upload: expect.any(String) } })
+      const uploaded = await send({ ...part, data: data(' second'), upload: (first.result as { upload: string }).upload })
+      expect(uploaded).toMatchObject({ ok: true, result: { path: './source (1).txt' } })
+      expect(await readFile(join(root, 'source.txt'), 'utf8')).toBe('existing')
+      expect(await readFile(join(root, 'source (1).txt'), 'utf8')).toBe('first second')
+      expect(await send({ ...part, name: '../outside.txt', data: data('unsafe') })).toMatchObject({ ok: false })
+      await stream.next()
+      await stream.next()
+      await send({ op: 'frames', node: 'phone', frames: [['open', 1, (opened.result as { feed: string }).feed, {}]] })
+      const initial = (await stream.next()).value as { frames: Array<[string, number, unknown, { epoch: string; head: number }]> }
+      const position = initial.frames[0]![3]
+      await send({ op: 'frames', node: 'phone', frames: [['ack', 1, position.epoch, position.head]] })
+      expect(await send({ op: 'submit', key, input: { text: '', clientMessageId: 'image',
+        images: [{ mediaType: 'image/png', base64: imageData }] } })).toMatchObject({ result: { accepted: true } })
+      expect(backend.call).toHaveBeenLastCalledWith({ method: 'turn/start', params: {
+        threadId: 'session', input: [{ type: 'image', mediaType: 'image/png', data: imageData }],
+      } })
+      expect(await send({ op: 'submit', key, placement: 'steer', input: { text: 'second', clientMessageId: 'inserted',
+        images: [{ mediaType: 'image/png', base64: imageData, name: 'second.png' }] } })).toMatchObject({ result: { accepted: true } })
+      const { streamId } = backend.openStream.mock.calls[0]![0] as { streamId: string }
+      const user = (id: string, content: unknown[]) => hive.consume({ streamId, frame: {
+        method: 'item/completed', params: { turnId: 'first', item: { type: 'userMessage', id, content } },
+      } })
+      const image = { type: 'image', url: 'data:image/png;base64,' + imageData }
+      user('native-image', [image])
+      user('native-inserted', [{ type: 'text', text: 'second' }, image])
+      user('from-desktop', [{ type: 'text', text: 'desktop' }, image])
+      user('from-desktop', [{ type: 'text', text: 'desktop' }, image])
+      const { frames } = (await stream.next()).value as { frames: unknown[][] }
+      const entries = frames.find(frame => frame[0] === 'data')?.[2] as Array<[number, { type: string; images: Array<{ id: string }> }]>
+      const messages = entries.map(([, event]) => event).filter(event => event.type === 'user.message')
+      expect(messages).toMatchObject([
+        { id: 'image', text: '', images: [{ id: expect.any(String), mediaType: 'image/png', width: 1, height: 1 }] },
+        { id: 'inserted', text: 'second', images: [{ id: expect.any(String), name: 'second.png' }] },
+        { id: 'from-desktop', text: 'desktop', images: [{ id: expect.stringMatching(/^codex-image:/) }] },
+      ])
+      expect(messages[0]!.images[0]!.id).not.toBe(messages[1]!.images[0]!.id)
+      for (const { images: [{ id }] } of messages) {
+        await expect(hive.image(envelope({ key, id }))).resolves.toEqual({ base64: imageData })
+      }
+      expect(backend.call).not.toHaveBeenCalledWith(expect.objectContaining({ method: 'dsh/sessionAttachment' }))
+      await expect(hive.image(envelope({ key, id: 'image' }))).resolves.toEqual({ base64: imageData })
+      await expect(hive.image(envelope({ key: 'codex/other', id: 'image' }))).rejects.toThrow('image-unavailable')
+    } finally {
+      abort.abort()
+      await stream.return?.()
+      hive.close()
+      await writer.closeAll()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a stopped Go photo session as safely resumable and accepts the upload after attach', async () => {
+    const { hive, codex } = fixture()
+    const send = (request: unknown) => hive.call(envelope(request))
+    const thread = { id: 'hi', cwd: '/project', name: '', preview: 'hi', turns: [{ id: 'previous', status: 'completed', items: [
+      { id: 'user', type: 'userMessage', text: 'hi' },
+    ] }] }
+    const submit = { op: 'submit', key: 'codex/hi', input: {
+      clientMessageId: 'photo', text: '', images: [{ mediaType: 'image/png', base64: 'aW1hZ2U=' }],
+    } }
+    await expect(send(submit)).resolves.toMatchObject({ ok: false, error: { code: 'not-live' } })
+    expect(codex.call).not.toHaveBeenCalled()
+    codex.call.mockImplementation(async ({ method }) => {
+      if (method === 'dsh/sessionHistory') return {
+        ...paginateCodexNativeHistory(projectCodexNativeHistory(thread, 'codex:hi'), {}),
+        permissionPreset: null,
+        lastConfirmedPermissionPreset: 'danger-full-access',
+      }
+      if (method === 'thread/read' || method === 'thread/resume') return { thread }
+      if (method === 'model/list') return { data: [] }
+      if (method === 'turn/start') return { turn: { id: 'photo-turn' } }
+      throw new Error('unexpected method')
+    })
+    const opened = await send({ op: 'open', backend: 'codex', feed: true,
+      target: { kind: 'resume', sessionId: thread.id, cwd: thread.cwd } })
+    expect(opened).toMatchObject({ ok: true, result: { title: 'hi', status: 'idle', capabilities: {
+      images: { maxImagesPerMessage: 4 }, modes: { current: 'full-access', lastConfirmed: 'full-access' },
+    } } })
+    await expect(send({ op: 'attach', key: submit.key, feed: true })).resolves.toEqual(opened)
+    expect(codex.call.mock.calls.map(([request]) => request.method)).toEqual(['dsh/sessionHistory', 'thread/read', 'model/list'])
+    await expect(send(submit)).resolves.toMatchObject({ ok: true, result: { accepted: true } })
+    expect(codex.call.mock.calls.slice(-2)).toEqual([
+      [{ method: 'thread/resume', params: { threadId: 'hi' } }],
+      [{ method: 'turn/start', params: { threadId: 'hi', input: [{ type: 'image', mediaType: 'image/png', data: 'aW1hZ2U=' }] } }],
+    ])
+    hive.close()
   })
 
   it('answers Go discovery hints from ready backends without probing the host', async () => {
@@ -141,7 +423,7 @@ describe('DSH Go Hive', () => {
     expect((await open({ kind: 'resume', sessionId: '0', cwd: '/wrong' })).ok).toBe(false)
     expect((await open({ kind: 'resume', sessionId: 'new', cwd })).ok).toBe(false)
     expect((await open({ kind: 'create', cwd })).ok).toBe(false)
-    expect(codex.call).toHaveBeenCalledTimes(8)
+    expect(codex.call.mock.calls.filter(([req]) => req.method === 'thread/start')).toHaveLength(8)
     expect(codex.openStream).toHaveBeenCalledTimes(8)
     hive.close()
   })
@@ -163,13 +445,49 @@ describe('DSH Go Hive', () => {
     await bridge.closeAll()
   })
 
-  it('restores a Go Codex conversation after restart, then attaches without replaying any prompt', async () => {
+  it('returns weekly quota through the phone account view and /quota without starting a turn', async () => {
     const { hive, codex } = fixture()
     const send = (request: unknown) => hive.call(envelope(request))
-    const thread = { id: 'saved', cwd: '/project', turns: [{ id: 'one', status: 'completed', items: [
+    const weeklyQuota = { windowDurationMins: 10080, usedPercent: 27, resetsAt: 1_800_000_000 }
+    codex.call.mockImplementation(async ({ method }) => {
+      if (method === 'thread/start') return { thread: { id: 'quota', cwd: '/project' } }
+      if (method === 'model/list') return { data: [] }
+      if (method === 'account/read') return { authenticated: true }
+      if (method === 'account/rateLimits/read') return { weeklyQuota }
+      throw new Error(`Unexpected Codex method ${method}`)
+    })
+    const key = 'codex/quota'
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    try {
+      const opened = await send({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: '/project' } })
+      const { feed } = opened.result as { feed: string }
+      await stream.next()
+      await stream.next()
+      await expect(send({ op: 'account', key })).resolves.toMatchObject({ ok: true, result: { authenticated: true, weeklyQuota } })
+      await expect(send({ op: 'submit', key, input: { clientMessageId: 'check-quota', text: '/quota' } }))
+        .resolves.toMatchObject({ ok: true, result: { accepted: true } })
+      await expect(send({ op: 'frames', node: 'phone', frames: [['open', 1, feed, {}]] })).resolves.toMatchObject({ ok: true })
+      const item = (await stream.next()).value as { frames: [string, number, [number, { type: string; text?: string }][]][] }
+      const seen = item.frames.flatMap(frame => frame[2].map(([, row]) => row))
+      expect(seen).toContainEqual(expect.objectContaining({ type: 'notice', text: expect.stringContaining('剩余 73%') }))
+      expect(codex.call.mock.calls.map(([request]) => request.method)).not.toContain('turn/start')
+    } finally {
+      controller.abort()
+      await stream.return?.()
+      hive.close()
+    }
+  })
+
+  it('attaches on the phone through authorized history and metadata reads without PC resume', async () => {
+    const { hive, codex } = fixture()
+    const send = (request: unknown) => hive.call(envelope(request))
+    const thread = { id: 'saved', name: 'Saved', model: 'chosen', reasoningEffort: 'high', cwd: '/project', turns: [{ id: 'one', status: 'completed', items: [
       { id: 'user', type: 'userMessage', content: [{ type: 'text', text: 'question' }] },
-      { id: 'hidden', type: 'reasoning', summary: [{ type: 'summaryText', text: 'private' }] },
-      { id: 'tool', type: 'commandExecution', command: 'private', aggregatedOutput: 'private' },
+      { id: 'summary', type: 'reasoning', summary: ['visible summary'], content: ['raw reasoning'] },
+      { id: 'tool', type: 'commandExecution', command: 'read a file', aggregatedOutput: 'tool output' },
+      { id: 'edit', type: 'fileChange', status: 'completed',
+        changes: [{ path: 'src/tool.ts', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-before\n+after' }] },
       { id: 'reply', type: 'agentMessage', text: 'answer' },
     ] }] }
     const page = paginateCodexNativeHistory(projectCodexNativeHistory(thread, 'codex:saved'), { maxMessages: 100 })
@@ -177,19 +495,24 @@ describe('DSH Go Hive', () => {
     const attach = { op: 'attach', key, feed: true }
     const saved = { sessionId: thread.id, cwd: thread.cwd }
     const resume = { op: 'open', backend: 'codex', feed: true, target: { kind: 'resume', ...saved } }
-    expect(await send(attach)).toMatchObject({ ok: false, error: { code: 'not-live' } })
-    expect(codex.call).not.toHaveBeenCalled()
     codex.call.mockResolvedValueOnce(page).mockResolvedValueOnce(page).mockResolvedValueOnce({ thread })
+      .mockResolvedValueOnce({ data: [{ model: 'chosen', isDefault: true,
+        supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }] })
     const preview = (await send({ op: 'preview', backend: 'codex', ...saved })).result as { events: unknown[] }
     expect(preview).toMatchObject({ hasEarlier: false, events: [
       { type: 'turn.start' }, { type: 'user.message', text: 'question' },
+      { type: 'assistant.message', blocks: [{ type: 'reasoning', text: 'visible summary' }] },
+      { type: 'tool.call', callId: 'tool' }, { type: 'tool.result', callId: 'tool', text: 'tool output' },
+      { type: 'tool.call', callId: 'edit' },
+      { type: 'tool.result', callId: 'edit', text: 'update src/tool.ts\n@@ -1 +1 @@\n-before\n+after' },
       { type: 'assistant.message', blocks: [{ type: 'text', text: 'answer' }] },
       { type: 'turn.end', reason: { kind: 'completed' } },
     ] })
-    expect(JSON.stringify(preview)).not.toContain('private')
+    expect(JSON.stringify(preview)).not.toContain('raw reasoning')
     expect(codex.openStream).not.toHaveBeenCalled()
-    const opened = await send(resume)
-    expect(opened).toMatchObject({ ok: true, result: { key, status: 'idle' } })
+    const opened = await send(attach)
+    expect(opened).toMatchObject({ ok: true, result: { key, status: 'idle', title: 'Saved',
+      capabilities: { models: { current: 'chosen' }, effort: { current: 'high', levels: [{ id: 'high' }] } } } })
     expect(await send(attach)).toEqual(opened)
     expect(await send(resume)).toEqual(opened)
     const controller = new AbortController()
@@ -200,7 +523,7 @@ describe('DSH Go Hive', () => {
     await send({ op: 'frames', node: 'phone', frames: [['open', 1, feed, {}]] })
     const { frames } = (await stream.next()).value as { frames: [string, number, [number, { type: string }][]][] }
     expect(frames[0]![2].map(([, row]) => row).filter(row => row.type !== 'host.state')).toEqual(preview.events)
-    expect(codex.call.mock.calls.map(([req]) => req.method)).toEqual(['dsh/sessionHistory', 'dsh/sessionHistory', 'thread/resume'])
+    expect(codex.call.mock.calls.map(([req]) => req.method)).toEqual(['dsh/sessionHistory', 'dsh/sessionHistory', 'thread/read', 'model/list'])
     expect(codex.openStream).toHaveBeenCalledOnce()
     expect(codex.respond).not.toHaveBeenCalled()
     controller.abort()
@@ -242,7 +565,7 @@ describe('DSH Go Hive', () => {
     finish({ thread: { id: 'other' }, sandbox: 'danger-full-access', approvalPolicy: 'never' })
     expect(await pending).toMatchObject({ ok: false })
     expect(await run(submit)).toMatchObject({ ok: false })
-    expect(codex.call).toHaveBeenCalledTimes(4)
+    expect(codex.call).toHaveBeenCalledTimes(5)
     codex.call.mockResolvedValueOnce({ thread, sandbox: 'workspace-write', approvalPolicy: 'on-request' })
     expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: true })
     codex.call.mockResolvedValueOnce({ turn: { id: 'turn' } })
@@ -1090,6 +1413,72 @@ describe('DSH Go Hive', () => {
     expect(await subscribe('phone', true)).toBeNull()
     expect(await subscribe('phone', false)).toBeNull()
     hive.close()
+  })
+
+  it('restores a Codex chat and images from older pages when the Hive dashboard connected first', async () => {
+    const { hive, codex, bridge } = fixture()
+    const bytes = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lJihxwAAAABJRU5ErkJggg=='
+    const thread = { id: 'saved', cwd: '/project', turns: [{ id: 'previous', status: 'completed', items: [
+      { id: 'user', type: 'userMessage', content: [{ type: 'image', url: `data:image/png;base64,${bytes}` }] },
+    ] }, { id: 'recent', status: 'completed', items: [
+      { id: 'assistant', type: 'agentMessage', text: 'recent response' },
+    ] }] }
+    const history = projectCodexNativeHistory(thread, 'codex:saved')
+    codex.call.mockImplementation(async ({ method, params }) => {
+      if (method === 'dsh/sessionHistory') return paginateCodexNativeHistory(history, { beforeSeq: params.beforeSeq, maxMessages: 1 })
+      if (method === 'thread/read' || method === 'thread/resume') return { thread }
+      if (method === 'model/list') return { data: [] }
+      if (method === 'dsh/sessionAttachment') return { data: bytes }
+      if (method === 'turn/start') return { turn: { id: 'next' } }
+      throw new Error('unexpected method')
+    })
+    const controller = new AbortController()
+    async function link(node: string, hiveOnly?: true) {
+      const stream = hive.watch(envelope({ node, hiveOnly }), controller.signal)[Symbol.asyncIterator]()
+      await stream.next()
+      await stream.next()
+      return stream
+    }
+    const dashboard = await link('dashboard')
+    const chat = await link('chat')
+    const visitor = await link('visitor', true)
+    const send = (request: unknown) => hive.call(envelope(request))
+    const key = 'codex/saved'
+    try {
+      const opened = await send({ op: 'attach', key, feed: true })
+      expect(opened).toMatchObject({ ok: true, result: { key, status: 'idle' } })
+      expect(codex.call).toHaveBeenCalledWith({ method: 'dsh/sessionHistory', params: {
+        threadId: 'saved', maxMessages: 100, beforeSeq: expect.any(Number),
+      } })
+      const { feed, instanceId } = opened.result as { feed: string; instanceId: string }
+      const guessed = feed.slice(0, feed.indexOf('/s/') + 3) + instanceId
+      await send({ op: 'frames', node: 'chat', frames: [['open', 1, guessed, {}], ['open', 2, feed, {}]] })
+      const { frames } = (await chat.next()).value as { frames: unknown[][] }
+      expect(frames).toContainEqual(['data', 1, null])
+      const entries = frames.find(frame => frame[1] === 2)?.[2] as Array<[number, { type: string; images?: { id: string }[] }]>
+      expect(entries).toEqual(expect.any(Array))
+      const image = entries.find(([, event]) => event.type === 'user.message')?.[1].images?.[0]
+      expect(image).toMatchObject({ id: expect.stringMatching(/^codex-image:/), mediaType: 'image/png' })
+      await expect(bridge.call({ endpoint: 'agentBackends/image', payload: envelope({ key, id: image!.id }) }))
+        .resolves.toEqual({ ok: true, value: { base64: bytes } })
+      expect(codex.call).toHaveBeenLastCalledWith({ method: 'dsh/sessionAttachment', params: {
+        threadId: 'saved', attachmentId: image!.id,
+      } })
+      await send({ op: 'frames', node: 'visitor', frames: [['open', 1, feed, {}]] })
+      expect((await visitor.next()).value).toEqual({ frames: [['data', 1, null]] })
+      expect(codex.call.mock.calls.some(([request]) => request.method === 'thread/resume')).toBe(false)
+      await expect(send({ op: 'submit', key, input: { text: '', clientMessageId: 'photo',
+        images: [{ mediaType: 'image/png', base64: bytes }] } })).resolves.toMatchObject({
+        ok: true, result: { accepted: true },
+      })
+      expect(codex.call).toHaveBeenLastCalledWith({ method: 'turn/start', params: {
+        threadId: 'saved', input: [{ type: 'image', mediaType: 'image/png', data: bytes }],
+      } })
+    } finally {
+      controller.abort()
+      await Promise.all([dashboard.return?.(), chat.return?.(), visitor.return?.()])
+      hive.close()
+    }
   })
 
   it('accepts hiveOnly: true on agentBackends/watch and denies private session feeds', async () => {

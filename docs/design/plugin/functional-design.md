@@ -125,6 +125,7 @@ Android 对支持的后端重开 stream 并读取 history baseline；通用 pend
 Host 控制路由限 loopback `/ds-harness-remote`（Web SSE 用相对路径保代理前缀），首帧完整快照、变化推送和空闲保活更新；旧 Host 不支持 SSE 时保留 unary status 降级。
 `client.authorization.status` 纯只读不刷新不联网；loopback 错误须保留 `details.remoteCode` 与 `code`。
 本机版本检查启用且有 `connection` 时每 24h 并发竞速 `npmjs.org` 与 `npmmirror`；`plugin.update` 仅在 `listBundles` 标 `update: 'registry'`（仅缺 `update` 时兼容 `updatable: true`，禁按 npm source 推断，`'git'` 手动）时，以确认的 `latest` 调 `pluginManager.updateBundle`；断响应靠轮询 `status`（≤60s / 存活 Host 连续 3 次旧版即停）结算。加密远程通道严禁停用、卸载或更新 Remote 自身及所属 bundle。
+本地解压安装可在 Desktop 启动前，于 `dist/index.js` 同目录创建空文件 `desktop-hot-reload`。Desktop 监听这个 Node bundle 的原子替换，通过独立 Cordis 子生命周期应用新代码，并尝试恢复原 Host 和工作区。导入失败时保留运行中的版本。客户端界面包和入口配置仍由 DSH 的加载流程管理。
 连接建立进度与二维码登录属于独立交互流程，不等于常态 status 轮询。
 
 ## DSH Go 蜂巢（实验性）

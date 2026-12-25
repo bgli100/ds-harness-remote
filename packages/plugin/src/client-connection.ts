@@ -1,4 +1,4 @@
-import { connectPreferredTransport } from './preferred-connection.js'
+import { connectPreferredTransport, connectPrivateTurn } from './preferred-connection.js'
 import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 import { RemoteClientCore } from '@ds-harness-remote/client-core'
 import type { RtcIceServer, RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
@@ -29,6 +29,8 @@ import type { ServerHostDevice } from './server-api.js'
 import { ClientServerApi } from './server-api.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
+import { privateTurnForPeer, privateTurnPreferences, privateTurnReachable } from './private-turn.js'
+import { monitorPeerChannel } from './client-reconnect.js'
 
 /** Collaborates with one ClientModeRuntime; never creates a second session or connection state. */
 export interface ClientConnectionContext {
@@ -56,6 +58,7 @@ export interface ClientConnectionContext {
 }
 
 export class ClientConnection {
+
   constructor(private readonly context: ClientConnectionContext) {}
 
   async connect(targetDeviceId: string, signal?: AbortSignal, options: { background?: boolean } = {}): Promise<ConnectedRemote> {
@@ -132,14 +135,15 @@ export class ClientConnection {
       const rtcFactory = this.context.config.forceRelay
         ? undefined
         : await this.context.rtcFactoryProvider({ logger: this.context.logger, routeTargets: [gatewayBaseUrl] }).catch(() => undefined)
-      if (!this.context.config.forceRelay && rtcFactory === undefined) {
+      const privateTurn = this.context.config.forceRelay ? undefined : privateTurnForPeer(targetDeviceId)
+      if (!this.context.config.forceRelay && rtcFactory === undefined && privateTurn === undefined) {
         this.context.logger.warn('remote Harness WebRTC backend unavailable; using relay', {
           targetDeviceId: shortId(target.deviceId),
         })
       }
       const forgetRoute = () => this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl)
       invalidateGateway = forgetRoute
-      const createTransport = (attempt: TransportAttempt, hooks: Partial<AdaptiveTransportOptions> = {}): AdaptiveTransport => new AdaptiveTransport(
+      const createTransport = (attempt: TransportAttempt | 'private-turn', hooks: Partial<AdaptiveTransportOptions> = {}): AdaptiveTransport => new AdaptiveTransport(
         websocketUrl(gatewayBaseUrl),
         {
           role: 'client',
@@ -149,9 +153,10 @@ export class ClientConnection {
           refreshAccessToken: async () => (await this.context.server.authenticate(identity)).accessToken,
           targetDeviceId,
           forceRelay: this.context.config.forceRelay || attempt === 'relay',
-          preferredTransports: preferredTransportsForAttempt(attempt),
+          preferredTransports: attempt === 'private-turn' ? privateTurnPreferences() : preferredTransportsForAttempt(attempt),
           ...(rtcFactory === undefined || attempt === 'relay' ? {} : { rtcFactory }),
           fetchIceServers: async connectionId => {
+            if (attempt === 'private-turn') return [privateTurn!.server]
             // A direct attempt without STUN gathers host candidates only;
             // warn explicitly instead of silently relying on any RTC
             // backend default STUN server (#965). TURN attempts are
@@ -187,7 +192,9 @@ export class ClientConnection {
           onWebRtcFallback: (error, diagnostics) => {
             this.context.logger.warn(attempt === 'direct'
               ? 'remote Harness direct WebRTC failed; trying TURN'
-              : 'remote Harness TURN WebRTC failed; using relay', {
+              : attempt === 'private-turn'
+                ? 'remote Harness private TURN negotiation failed'
+                : 'remote Harness TURN WebRTC failed; using relay', {
               targetDeviceId: shortId(target.deviceId),
               attempt,
               reasonCode: rtcFailureCode(error),
@@ -209,7 +216,14 @@ export class ClientConnection {
       let transport: AdaptiveTransport
       try {
         signal?.throwIfAborted()
-        if (this.context.config.forceRelay || rtcFactory === undefined) {
+        if (privateTurn !== undefined) {
+          const preferred = rtcFactory !== undefined && await privateTurnReachable(privateTurn, signal)
+            ? await connectPrivateTurn(hooks => createTransport('private-turn', hooks), signal)
+            : undefined
+          signal?.throwIfAborted()
+          if (preferred === undefined) throw new ClientModeError('TURN_UNAVAILABLE', 'The configured private TURN is not reachable.', true)
+          transport = preferred
+        } else if (this.context.config.forceRelay || rtcFactory === undefined) {
           transport = createTransport('relay', { signal })
           await transport.connect()
         } else {
@@ -229,6 +243,15 @@ export class ClientConnection {
       invalidateGateway = undefined
       const connectedClient = client
       const connectedTransport = transport
+      monitorPeerChannel(connectedClient, () => {
+        forgetRoute()
+        this.context.logger.warn('remote Harness data channel stopped responding; reconnecting', {
+          targetDeviceId: shortId(targetDeviceId),
+          transport: connectedClient.getStats().mode,
+          ...(privateTurn === undefined ? {} : { route: 'private-turn' }),
+        })
+        void connectedTransport.close()
+      }, privateTurn === undefined ? undefined : { intervalMs: 2_500, timeoutMs: 2_500 })
       const connectedPreference = transportPreferenceForMode(connectedClient.getStats().mode)
       publishProgress(
         'connected',
@@ -238,6 +261,7 @@ export class ClientConnection {
       this.context.logger.info('remote Harness transport ready', {
         targetDeviceId: shortId(target.deviceId),
         transport: connectedClient.getStats().mode,
+        ...(privateTurn === undefined ? {} : { route: 'private-turn' }),
         ...(connectionDetails === undefined ? {} : {
           preferredTransports: connectionDetails.preferredTransports,
           negotiatedCapabilities: connectionDetails.negotiatedCapabilities,

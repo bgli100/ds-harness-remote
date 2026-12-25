@@ -43,6 +43,31 @@ const cleanupScenario1 = async () => {
 afterEach(cleanupScenario1)
 
 describe('CodexRemoteDomain', () => {
+  it('deletes only an idle thread authorized by the selected CodeX workspace', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const call = (method: string, threadId: string) => domain.call('desktop', { method, params: { threadId } })
+    try {
+      await expect(call('thread/delete', 'unprojected-thread')).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      app.emit({ kind: 'notification', method: 'turn/started', params: {
+        threadId: 'allowed-thread', turn: { id: 'active' },
+      } })
+      await expect(call('thread/delete', 'allowed-thread')).rejects.toMatchObject({ code: 'CODEX_THREAD_BUSY' })
+      expect(app.calls.some(request => request.method === 'thread/delete')).toBe(false)
+      app.emit({ kind: 'notification', method: 'turn/completed', params: {
+        threadId: 'allowed-thread', turn: { id: 'active', status: 'completed', items: [] },
+      } })
+      await expect(call('thread/delete', 'allowed-thread')).resolves.toEqual({ deleted: true })
+      expect(app.calls.filter(request => request.method === 'thread/delete')).toEqual([
+        { method: 'thread/delete', params: { threadId: 'allowed-thread' } },
+      ])
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('changes only the selected Go Codex thread after opening with workspace defaults', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)
@@ -72,7 +97,7 @@ describe('CodexRemoteDomain', () => {
       const turn = app.calls.find(c => c.method === 'turn/start')!
       expect(turn.params).not.toHaveProperty('approvalPolicy')
       expect(turn.params).not.toHaveProperty('sandboxPolicy')
-      expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: false })
+      expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: true, result: { mode: 'auto', deferred: true } })
       expect(settings()).toHaveLength(3)
     } finally {
       hive.close()
@@ -286,11 +311,12 @@ describe('CodexRemoteDomain', () => {
             await expect(
               domain.call('connection-1', {
                 method: 'thread/start',
-                params: { cwd: child },
+                params: { cwd: child, projectId: 'allowed-project' },
               }),
             ).resolves.toMatchObject({ thread: { id: 'new-thread', cwd: child } })
             expect(app.calls.filter((call) => call.method === 'thread/start').at(-1)?.params).toMatchObject({
               cwd: child,
+              projectId: 'allowed-project',
             })
             await expect(
               domain.call('connection-1', {
@@ -1182,6 +1208,94 @@ describe('CodexRemoteDomain', () => {
     await domain.close()
   })
 
+  it('lets an opted-in follower steer the matching turn without moving interrupt ownership', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    const threadId = 'allowed-thread'
+    const input = [{ type: 'text', text: 'Follow this instruction' }]
+    const steer = (expectedTurnId: string) => ({ method: 'turn/steer', params: { threadId, expectedTurnId, input } })
+    vi.stubEnv('DSH_REMOTE_CODEX_SHARED_STEER', '0')
+    vi.stubEnv('DSH_REMOTE_CODEX_SHARED_INTERRUPT', '0')
+    try {
+      await domain.start()
+      const owner = domain.createPeer({ connectionId: 'owner', peerDeviceId: 'phone' }, async () => undefined)!
+      const follower = domain.createPeer({ connectionId: 'follower', peerDeviceId: 'pc' }, async () => undefined)!
+      await owner.openStream({ streamId: 'owner-stream', threadId })
+      await owner.call({ method: 'turn/start', params: { threadId, input } })
+      await expect(follower.call(steer('turn-1'))).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      vi.stubEnv('DSH_REMOTE_CODEX_SHARED_STEER', '1')
+      await expect(follower.call(steer('turn-1'))).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      await follower.openStream({ streamId: 'follower-stream', threadId })
+      await expect(follower.call(steer('old-turn'))).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      await expect(follower.call(steer('turn-1'))).resolves.toEqual({})
+      await expect(follower.call({ method: 'turn/interrupt', params: { threadId, turnId: 'turn-1' } }))
+        .rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      await expect(owner.call({ method: 'turn/interrupt', params: { threadId, turnId: 'turn-1' } })).resolves.toEqual({})
+    } finally {
+      vi.unstubAllEnvs()
+      await domain.close()
+    }
+  })
+
+  it('interrupts an exact shared turn from Go and Desktop without transferring ownership', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    const threadId = 'allowed-thread'
+    const key = 'codex/' + threadId
+    const firstTurnId = 'desktop-turn'
+    const secondTurnId = 'go-turn'
+    let nextTurnId = firstTurnId
+    const call = app.call.bind(app)
+    vi.spyOn(app, 'call').mockImplementation(async (method, params) => {
+      const result = await call(method, params)
+      return method === 'turn/start' ? { turn: { id: nextTurnId, status: 'inProgress', items: [] } } : result
+    })
+    const interrupt = (id: string) => ({ method: 'turn/interrupt', params: { threadId, turnId: id } })
+    const goPeer = domain.createPeer({ connectionId: 'go', peerDeviceId: 'phone' }, async (_, data) => {
+      go.consume(data)
+    })!
+    const go = new HiveHost(goPeer, () => domain.isAvailable())
+    const phone = (request: unknown) => go.call({ args: { request } })
+    const pc = domain.createPeer({ connectionId: 'desktop', peerDeviceId: 'pc' }, async () => undefined)!
+    vi.stubEnv('DSH_REMOTE_CODEX_SHARED_INTERRUPT', '1')
+    vi.stubEnv('DSH_REMOTE_CODEX_SHARED_STEER', '0')
+    try {
+      await domain.start()
+      const start = () => pc.call({ method: 'turn/start', params: { threadId, input: [{ type: 'text', text: 'Run' }] } })
+      await start()
+      await expect(goPeer.call(interrupt(firstTurnId))).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      const opened = await phone({ op: 'attach', key, feed: true })
+      const { instanceId, activeTurn } = opened.result as { instanceId: string; activeTurn: { turnToken: number } }
+      expect(opened).toMatchObject({ result: { status: 'running' } })
+      await expect(goPeer.call(interrupt('previous-turn'))).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      await expect(phone({ op: 'cancel', key, target: { instanceId, turnToken: activeTurn.turnToken - 1 } }))
+        .resolves.toMatchObject({ result: { outcome: 'unknown' } })
+      expect(app.calls.filter(call => call.method === 'turn/interrupt')).toHaveLength(0)
+      await expect(phone({ op: 'cancel', key, target: { instanceId, turnToken: activeTurn.turnToken } }))
+        .resolves.toMatchObject({ result: { outcome: 'requested' } })
+      await expect(goPeer.call({ method: 'turn/steer', params: { threadId, expectedTurnId: firstTurnId,
+        input: [{ type: 'text', text: 'Continue' }] } })).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      app.emit({ kind: 'notification', method: 'turn/completed', params: { threadId,
+        turn: { id: firstTurnId, status: 'interrupted', items: [] } } })
+      await vi.waitFor(async () => expect(await phone({ op: 'attach', key, feed: true }))
+        .toMatchObject({ result: { status: 'idle' } }))
+
+      nextTurnId = secondTurnId
+      await expect(phone({ op: 'submit', key, input: { text: 'Run again', clientMessageId: 'second' } }))
+        .resolves.toMatchObject({ result: { accepted: true } })
+      await expect(pc.call(interrupt(secondTurnId))).rejects.toMatchObject({ code: 'CODEX_TURN_OWNED' })
+      await pc.openStream({ streamId: 'pc-follow', threadId })
+      await expect(pc.call(interrupt(secondTurnId))).resolves.toEqual({})
+      expect(app.calls.filter(call => call.method === 'turn/interrupt')).toEqual([interrupt(firstTurnId), interrupt(secondTurnId)])
+    } finally {
+      vi.unstubAllEnvs()
+      go.close()
+      await domain.close()
+    }
+  })
+
   it('fails silent turns after the watchdog timeout and releases the writer lease', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)
@@ -1804,6 +1918,14 @@ describe('CodexRemoteDomain', () => {
   it('lets a replacement connection from the same peer stop its recovered active turn', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)
+    const request = app.call.bind(app)
+    let persistedStatus = 'interrupted'
+    vi.spyOn(app, 'call').mockImplementation((method, params) => method === 'thread/turns/list'
+      ? Promise.resolve({ data: [{
+        id: 'turn-1', status: persistedStatus, itemsView: 'full',
+        items: [{ id: 'user', type: 'userMessage', content: [{ type: 'text', text: 'Run tests' }] }],
+      }], nextCursor: null })
+      : request(method, params))
     const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
     await domain.start()
     const peerOne = domain.createPeer(
@@ -1819,14 +1941,26 @@ describe('CodexRemoteDomain', () => {
       method: 'turn/start',
       params: { threadId: 'allowed-thread', input: [{ type: 'text', text: 'Run tests' }] },
     })
-    await expect(peerOne.call({
+    const following = await peerOne.call({
       method: 'dsh/sessionHistory',
-      params: { threadId: 'allowed-thread', maxMessages: 1 },
-    })).resolves.toMatchObject({ activeTurnId: 'turn-1' })
+      params: { threadId: 'allowed-thread' },
+    }) as { activeTurnId?: string; records: Array<{ event: { type: string } }> }
+    expect(following.activeTurnId).toBe('turn-1')
+    expect(following.records.map(({ event }) => event.type)).toEqual(['turn/start', 'step/start', 'user/message'])
     await expect(peerReplacement.call({
       method: 'turn/interrupt',
       params: { threadId: 'allowed-thread', turnId: 'turn-1' },
     })).resolves.toEqual({})
+    app.emit({ kind: 'notification', method: 'turn/completed', params: {
+      threadId: 'allowed-thread', turn: { id: 'turn-1', status: 'completed', items: [] },
+    } })
+    await flush()
+    persistedStatus = 'completed'
+    const completed = await peerReplacement.call({ method: 'dsh/sessionHistory', params: { threadId: 'allowed-thread' } })
+    expect(completed).not.toHaveProperty('activeTurnId')
+    expect(completed).toMatchObject({ records: expect.arrayContaining([
+      expect.objectContaining({ event: expect.objectContaining({ type: 'turn/end', data: expect.objectContaining({ reason: { kind: 'completed' } }) }) }),
+    ]) })
 
     await peerOne.closeAll()
     await peerReplacement.closeAll()

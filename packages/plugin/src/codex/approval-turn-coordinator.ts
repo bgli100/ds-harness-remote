@@ -123,6 +123,10 @@ export class CodexApprovalTurnCoordinator {
         return { claimed: true, claimedOwner: nextOwner }
       }
       if (owner.connectionId !== connectionId && owner.peerDeviceId !== peerDeviceId) {
+        if (process.env.DSH_REMOTE_CODEX_SHARED_INTERRUPT === '1' && turnId !== undefined && owner.turnId === turnId
+          && this.deps.getPeer(connectionId)?.hasThreadSubscription(threadId)) {
+          return { claimed: false, claimedOwner: owner }
+        }
         throw new RpcError('CODEX_TURN_OWNED', 'Only the connection that started this Codex turn can interrupt it.')
       }
       if (owner.connectionId !== connectionId) {
@@ -136,6 +140,13 @@ export class CodexApprovalTurnCoordinator {
       return { claimed: false, claimedOwner: this.turnOwners.get(threadId) }
     }
     if (owner !== undefined && owner.connectionId !== connectionId && owner.peerDeviceId !== peerDeviceId) {
+      // Explicitly opted-in Hosts let an authenticated follower steer the
+      // exact active turn without acquiring its ownership.
+      if (method === 'turn/steer' && process.env.DSH_REMOTE_CODEX_SHARED_STEER === '1'
+        && turnId !== undefined && owner.turnId === turnId
+        && this.deps.getPeer(connectionId)?.hasThreadSubscription(threadId)) {
+        return { claimed: false, claimedOwner: owner }
+      }
       throw new RpcError('CODEX_TURN_OWNED', 'Another Remote connection owns the active Codex turn.')
     }
     if (owner?.connectionId === connectionId) return { claimed: false, claimedOwner: owner }

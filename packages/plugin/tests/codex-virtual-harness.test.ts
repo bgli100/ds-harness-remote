@@ -23,6 +23,270 @@ import {
 } from '../src/virtual-history-pagination.js'
 
 describe('CodexVirtualHarness', () => {
+  it('reports the weekly quota through a read-only Desktop command', async () => {
+    const client = fakeCodex()
+    client.request.mockResolvedValueOnce({ weeklyQuota: { usedPercent: 27, resetsAt: 1_800_000_000 } })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    try {
+      const result = await target.invoke({ namespace: 'commands', method: 'execute', args: {
+        agentId: 'codex:thr_1', line: '/quota', images: [],
+      } })
+      expect(result).toMatchObject({ result: { kind: 'success', text: expect.stringMatching(/剩余 73%.*\n重置时间/u) } })
+      expect(client.request.mock.calls.map(([method]) => method)).toEqual(['account/rateLimits/read'])
+    } finally { await target.close() }
+  })
+
+  it('restores the desktop request ID on the original message when a follow reopens after sending', async () => {
+    const client = fakeCodex()
+    const cache = new CodexSessionHistoryCache()
+    const host = { deviceId: 'host-1', name: 'Host' }
+    const signal = new AbortController().signal
+    const sessionId = 'codex:thr_1'
+    const sending = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    try {
+      await expect(sending.dispatch('session/prompt', { args: { request: {
+        sessionId, requestId: 'desktop-input', content: [{ type: 'text', text: 'Hello' }],
+      } } }, signal)).resolves.toMatchObject({ ok: true })
+    } finally { await sending.close() }
+    cache.clear()
+    const request = client.request.getMockImplementation()!
+    const saved = projectCodexNativeHistory({ id: 'thr_1', turns: [{ id: 'turn_2', status: 'inProgress', items: [
+      { id: 'original', type: 'userMessage', content: [{ type: 'text', text: 'Hello' }] },
+      { id: 'later', type: 'userMessage', content: [{ type: 'text', text: 'Hello' }] },
+    ] }] }, sessionId)
+    client.request.mockImplementation((method, params) => method === 'dsh/sessionHistory'
+      ? Promise.resolve(paginateCodexNativeHistory(saved, {})) : request(method, params))
+    const reopened = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    try {
+      const stream = (await reopened.open('session/follow', { args: { request: {
+        address: { kind: 'session', sessionId },
+      } } }, signal))[Symbol.asyncIterator]()
+      const snapshot = (await stream.next()).value as { records: Array<{ event: { type: string; data: unknown } }> }
+      expect(snapshot.records.filter(({ event }) => event.type === 'user/message').map(({ event }) => event.data)).toEqual([
+        expect.objectContaining({ id: 'original', source: { kind: 'user', rpcId: 'desktop-input' } }),
+        expect.objectContaining({ id: 'later', source: { kind: 'user' } }),
+      ])
+      await stream.return?.()
+      expect(client.request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1)
+    } finally { await reopened.close() }
+  })
+
+  it('restores a steer receipt after Desktop reload without matching a second identical message', async () => {
+    const threadId = 'thr_steer_receipt'
+    const sessionId = `codex:${threadId}`
+    const prompt = (id: string) => ({ id, type: 'userMessage', content: [{ type: 'text', text: 'Continue' }] })
+    const thread = { ...codexThread(threadId, '/workspace/repo', 'Receipt'), status: { type: 'active' },
+      turns: [{ id: 'active', status: 'inProgress', items: [prompt('initial')] }] }
+    const client = fakeCodex([thread])
+    const host = { deviceId: 'host-1', name: 'Host' }
+    const cache = new CodexSessionHistoryCache()
+    const controller = new AbortController()
+    const { signal } = controller
+    const payload = { args: { request: { address: { kind: 'session', sessionId }, assistantStream: true } } }
+    const original = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    try {
+      const stream = (await original.open('session/follow', payload, signal))[Symbol.asyncIterator]()
+      await stream.next()
+      await expect(original.dispatch('session/prompt', { args: { request: {
+        sessionId, mode: 'steer', requestId: 'desktop-steer', content: [{ type: 'text', text: 'Continue' }],
+      } } }, signal)).resolves.toMatchObject({ ok: true })
+      const item = prompt('admitted-steer')
+      client.emit(threadId, { method: 'item/completed', params: { turnId: 'active', item } })
+      expect((await stream.next()).value).toMatchObject({ event: { type: 'user/message', data: {
+        id: 'admitted-steer', source: { kind: 'user', rpcId: 'desktop-steer' },
+      } } })
+      thread.turns[0]!.items.push(item, prompt('same-text-new-item'))
+      await stream.return?.()
+    } finally { await original.close() }
+
+    const reloadedCache = new CodexSessionHistoryCache()
+    for (const receipt of cache.snapshotPromptReceipts()) reloadedCache.rememberPrompt(receipt)
+    const reloaded = new CodexVirtualHarness(client, host, 'v3', undefined, reloadedCache)
+    try {
+      const stream = (await reloaded.open('session/follow', payload, signal))[Symbol.asyncIterator]()
+      const snapshot = (await stream.next()).value
+      expect(snapshot.records.filter(({ event }: { event: { type: string } }) => event.type === 'user/message')
+        .map(({ event }: { event: { data: unknown } }) => event.data)).toEqual([
+        expect.objectContaining({ id: 'initial', source: { kind: 'user' } }),
+        expect.objectContaining({ id: 'admitted-steer', source: { kind: 'user', rpcId: 'desktop-steer' } }),
+        expect.objectContaining({ id: 'same-text-new-item', source: { kind: 'user' } }),
+      ])
+      await stream.return?.()
+    } finally {
+      controller.abort()
+      await reloaded.close()
+    }
+  })
+
+  it('uses the accepted first prompt as a provisional Desktop title until Codex names the thread', async () => {
+    const client = fakeCodex()
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' }, 'v3')
+    const controller = new AbortController()
+    const { signal } = controller
+    const call = (method: string, request: unknown) => target.dispatch(method, { args: { request } }, signal)
+    const control = (await target.open('session/control', { args: {} }, signal))[Symbol.asyncIterator]()
+    try {
+      await control.next()
+      const created = await call('session/create', { workspaceId: 'codex-workspace:project:repo-project' })
+      const { sessionId } = created.ok ? created.value as { sessionId: string } : { sessionId: '' }
+      expect((await control.next()).value).toMatchObject({ changes: [{ key: 'title', val: null }] })
+      await expect(call('session/prompt', { sessionId, content: [{ type: 'text', text: 'First\n prompt' }] }))
+        .resolves.toMatchObject({ ok: true, value: { accepted: true } })
+      expect((await control.next()).value).toMatchObject({ sessionId, changes: [{ key: 'title', val: 'First prompt' }] })
+      const follow = (await target.open('session/follow', { args: { request: { address: { kind: 'session', sessionId } } } }, signal))[Symbol.asyncIterator]()
+      expect((await follow.next()).value).toMatchObject({ projections: { values: { title: 'First prompt' } } })
+      const title = 'Host-assigned title'
+      client.emit('new_1', { method: 'thread/name/updated', params: { name: title } })
+      expect((await control.next()).value).toMatchObject({ sessionId, changes: [{ key: 'title', val: title }] })
+      await follow.return?.()
+    } finally {
+      controller.abort()
+      await control.return?.()
+      await target.close()
+    }
+  })
+
+  it('keeps a history user message from being appended again after the live turn changes', async () => {
+    const client = fakeCodex()
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' }, 'v3')
+    const controller = new AbortController()
+    const session = (await target.open('session/follow', { args: { request: {
+      address: { kind: 'session', sessionId: 'codex:thr_1' }, assistantStream: true,
+    } } }, controller.signal))[Symbol.asyncIterator]()
+    try {
+      const snapshot = (await session.next()).value as { records: { event: { type: string; data: { id?: string } } }[] }
+      const savedId = snapshot.records.find(record => record.event.type === 'user/message')?.event.data.id
+      expect(savedId).toBeDefined()
+      const emit = (method: string, params: unknown) => client.emit('thr_1', { method, params })
+      emit('turn/started', { turn: { id: 'live-turn' } })
+      // Two messages may have identical text. Suppress replay by native ID only.
+      const message = (id: string | undefined) => ({ turnId: 'live-turn',
+        item: { id, type: 'userMessage', content: [{ type: 'text', text: 'Hello' }] } })
+      emit('item/completed', message(savedId))
+      emit('item/completed', message('live-user'))
+      const received = []
+      for (let i = 0; i < 3; i += 1) received.push((await session.next()).value)
+      expect(received.at(-1)).toMatchObject({ event: { type: 'user/message', data: { id: 'live-user' } } })
+    } finally {
+      controller.abort()
+      await session.return?.()
+      await target.close()
+    }
+  })
+
+  it('removes a deleted thread from the native session and workspace projections', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    client.request.mockImplementation((method, params) => method === 'thread/delete'
+      ? Promise.resolve({ deleted: true }) : request(method, params))
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const controller = new AbortController()
+    const signal = controller.signal
+    const events = (await target.open('$events', { args: {} }, signal))[Symbol.asyncIterator]()
+    const workspace = (await target.open('workspace/follow', { args: {} }, signal))[Symbol.asyncIterator]()
+    try {
+      await events.next()
+      await expect(workspace.next()).resolves.toMatchObject({ value: { type: 'baseline', value: {
+        items: [expect.objectContaining({ sessionIds: ['codex:thr_1'] })],
+      } } })
+      await expect(target.deleteSession('codex:thr_1', signal)).resolves.toEqual({ deleted: true })
+      await expect(events.next()).resolves.toMatchObject({ value: {
+        type: 'emit', event: 'api-session/removed', args: ['codex:thr_1'],
+      } })
+      await expect(workspace.next()).resolves.toMatchObject({ value: { type: 'replace', value: {
+        items: [], archivedSessionIds: [],
+      } } })
+      await expect(target.dispatch('session/list', { args: {} }, signal)).resolves.toMatchObject({ value: { items: [] } })
+    } finally {
+      controller.abort()
+      await events.return?.()
+      await workspace.return?.()
+      await target.close()
+    }
+  })
+
+  it('keeps commentary in its own visible step when reasoning resumes, in live and saved history', async () => {
+    const client = fakeCodex()
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const controller = new AbortController()
+    const follow = (await target.open('session/follow', {
+      args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
+    }, controller.signal))[Symbol.asyncIterator]()
+    const commentary = { id: 'comment', type: 'agentMessage', phase: 'commentary', text: 'I found the cause.' }
+    const reasoning = { id: 'reasoning', type: 'reasoning', summary: ['Checking the fix'] }
+    try {
+      await follow.next()
+      client.emit('thr_1', { method: 'turn/started', params: { turn: { id: 'new' } } })
+      await follow.next()
+      await follow.next()
+      for (const item of [commentary, reasoning]) {
+        client.emit('thr_1', { method: 'item/completed', params: { turnId: 'new', item } })
+      }
+      await expect(follow.next()).resolves.toMatchObject({ value: { event: { type: 'assistant/message', data: { step: 1, message: { id: 'comment' } } } } })
+      await expect(follow.next()).resolves.toMatchObject({ value: { event: { type: 'step/end', data: { step: 1 } } } })
+      await expect(follow.next()).resolves.toMatchObject({ value: { event: { type: 'step/start', data: { step: 2 } } } })
+      await expect(follow.next()).resolves.toMatchObject({ value: { event: { type: 'assistant/message', data: { step: 2, message: { id: 'reasoning' } } } } })
+      const saved = projectCodexNativeHistory({ id: 'thr_1', turns: [{ id: 'new', items: [commentary, reasoning] }] }, 'codex:thr_1')
+      expect(saved.entries.filter(({ event }) => event.type === 'assistant/message')).toMatchObject([
+        { event: { data: { step: 1, message: { id: 'comment' } } } },
+        { event: { data: { step: 2, message: { id: 'reasoning' } } } },
+      ])
+    } finally {
+      controller.abort()
+      await follow.return?.()
+      await target.close()
+    }
+  })
+
+  it('settles each desktop steer with its own request ID and preserves the restored prompt order', async () => {
+    const sessionId = 'codex:thr_1'
+    const client = fakeCodex()
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const controller = new AbortController()
+    const stream = (await target.open('session/follow', {
+      args: { request: { address: { kind: 'session', sessionId } } },
+    }, controller.signal))[Symbol.asyncIterator]()
+    const text = (text: string) => [{ type: 'text', text }]
+    const submit = (mode: string, requestId: string, content: unknown[]) => target.dispatch('session/prompt', {
+      args: { request: { sessionId, mode, requestId, content } },
+    }, controller.signal)
+    const frame = (method: string, params: unknown) => client.emit('thr_1', { method, params })
+    const user = (turnId: string, id: string, content: unknown[]) => frame('item/completed', {
+      turnId, item: { type: 'userMessage', id, content },
+    })
+    try {
+      await expect(stream.next()).resolves.toMatchObject({ value: { type: 'snapshot' } })
+      await expect(submit('turn', 'opening', text('new turn'))).resolves.toMatchObject({ value: { accepted: true } })
+      frame('turn/started', { turn: { id: 'turn_2' } })
+      await stream.next()
+      await stream.next()
+      user('turn_1', 'user_1', text('Use native UI'))
+      user('turn_2', 'new', text('new turn'))
+      await expect(stream.next()).resolves.toMatchObject({ value: { event: {
+        type: 'user/message', data: { id: 'new', source: { kind: 'user', rpcId: 'opening' } },
+      } } })
+      const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lJihxwAAAABJRU5ErkJggg=='
+      await expect(submit('steer', 'first', text('one'))).resolves.toMatchObject({ value: { accepted: true } })
+      await expect(submit('steer', 'second', [{ type: 'image', mediaType: 'image/png', data }]))
+        .resolves.toMatchObject({ value: { accepted: true } })
+      user('turn_2', 'external', text('from another device'))
+      user('turn_2', 'one', text('one'))
+      user('turn_2', 'two', [{ type: 'image', url: `data:image/png;base64,${data}` }])
+      await expect(stream.next()).resolves.toMatchObject({ value: { event: {
+        type: 'user/message', data: { id: 'external', source: { kind: 'user' } },
+      } } })
+      for (const [id, rpcId] of [['one', 'first'], ['two', 'second']]) {
+        await expect(stream.next()).resolves.toMatchObject({ value: { event: {
+          type: 'user/message', data: { id, source: { kind: 'user', rpcId } },
+        } } })
+      }
+    } finally {
+      controller.abort()
+      await stream.return?.()
+      await target.close()
+    }
+  })
+
   it.each([
     { summary: ['Checking files'], content: ['Raw trace'], expected: 'Checking files' },
     { summary: [], content: ['Raw trace'], expected: 'Raw trace' },
@@ -86,7 +350,7 @@ describe('CodexVirtualHarness', () => {
     await iterator.next()
 
     await expect(target.invoke({ namespace: 'commands', method: 'list', args: { agentId: 'codex:thr_1' } }))
-      .resolves.toEqual([expect.objectContaining({ name: 'permission' })])
+      .resolves.toEqual(expect.arrayContaining([{ name: 'quota', description: expect.any(String) }, expect.objectContaining({ name: 'permission' })]))
     await expect(target.invoke({
       namespace: 'commands',
       method: 'execute',
@@ -210,6 +474,35 @@ describe('CodexVirtualHarness', () => {
       await stream?.return?.()
       await target.close()
     }
+  })
+
+  it('shows a released thread’s last confirmed permission without sending it as an execution policy', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method: string, params: unknown, signal?: AbortSignal) => {
+      const response = await request(method, params, signal)
+      return method === 'dsh/sessionHistory'
+        ? { ...response, permissionPreset: null, lastConfirmedPermissionPreset: 'danger-full-access' }
+        : response
+    })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const sessionId = 'codex:thr_1'
+    const permissions = { currentValue: 'danger-full-access', lastConfirmedValue: 'danger-full-access' }
+    try {
+      await expect(target.dispatch('session/history', { args: { request: { sessionId } } }, signal)).resolves
+        .toMatchObject({ value: { projections: { values: { permissions } } } })
+      const follow = await target.open('session/follow', { args: { request: { address: { kind: 'session', sessionId } } } }, signal)
+      const stream = follow[Symbol.asyncIterator]()
+      await expect(stream.next()).resolves.toMatchObject({ value: { projections: { values: { permissions } } } })
+      expect(client.request.mock.calls.some(([method]) => method === 'thread/resume')).toBe(false)
+      await expect(target.dispatch('session/prompt', { args: { request: {
+        sessionId, content: [{ type: 'text', text: 'Continue' }],
+      } } }, signal)).resolves.toMatchObject({ ok: true })
+      expect(client.request.mock.calls.find(([method]) => method === 'thread/resume')?.[1]).not.toHaveProperty('permissionPreset')
+      expect(client.request.mock.calls.find(([method]) => method === 'turn/start')?.[1]).not.toHaveProperty('permissionPreset')
+      await stream.return?.()
+    } finally { await target.close() }
   })
 
   it('derives exact cwd authority when project listings are unavailable or empty', async () => {
@@ -348,8 +641,9 @@ describe('CodexVirtualHarness', () => {
     expect(snapshot.value.records[6]).toMatchObject({
       view: { for: 'call', view: { card: 'generic', kind: 'edit', locations: [{ path: 'src/native.ts' }] } },
     })
-    expect(snapshot.value.records[7].event.surfaceOp).toBe('append')
-    expect(JSON.stringify(snapshot.value)).not.toContain('private diff body')
+    expect(snapshot.value.records[7].event).toMatchObject({ surfaceOp: 'append', data: {
+      message: { content: [{ type: 'tool-result', content: [{ type: 'text', text: 'update src/native.ts\n@@ -1 +1 @@\n-old\n+new' }] }] },
+    } })
 
     client.emit('thr_1', {
       method: 'turn/started',
@@ -662,7 +956,64 @@ describe('CodexVirtualHarness', () => {
     }
   })
 
-  it('emits Session V3 history, replacements, and assistant stream frames for v0.1.5', async () => {
+  it.each(['missing step start', 'only reasoning and tools', 'only a new prompt'])('backfills opening chat history with %s', async scenario => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    const entry = (seq: number, type: string, data: Record<string, unknown>) => ({
+      type: 'event',
+      event: { seq, type, data, time: 1_700_000_000_000,
+        ...(type.endsWith('/message') ? { surfaceOp: 'append' } : {}) },
+    })
+    const earlier = [
+      entry(7, 'turn/start', { turn: 2 }),
+      entry(8, 'user/message', { id: 'input', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'Find this message' }] }),
+    ]
+    const latest = scenario === 'only reasoning and tools'
+      ? [
+          entry(9, 'step/start', { turn: 2, step: 1 }),
+          entry(10, 'assistant/message', { turn: 2, step: 1, message: { content: [{ type: 'reasoning', text: 'Checking' }] } }),
+          entry(11, 'tool/call', { turn: 2, step: 1 }),
+        ]
+      : scenario === 'only a new prompt' ? [
+          entry(9, 'turn/start', { turn: 3 }),
+          entry(10, 'user/message', { id: 'latest-input', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'New prompt' }] }),
+        ] : [
+          entry(9, 'assistant/message', { turn: 2, step: 1, message: { content: [{ type: 'text', text: 'Needs its step start to render' }] } }),
+          entry(10, 'tool/call', { turn: 2, step: 1 }),
+        ]
+    const cursor = latest.at(-1)!.event.seq
+    client.request.mockImplementation((method, params) => {
+      if (method !== 'dsh/sessionHistory') return request(method, params)
+      return Promise.resolve({
+        header: { id: 'codex:thr_1', version: 1 },
+        cursor,
+        nextTurn: 2,
+        hasMore: true,
+        records: params.beforeSeq === 9 ? earlier : latest,
+      })
+    })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const controller = new AbortController()
+    try {
+      const source = await target.open('session/follow', { args: { request: {
+        address: { kind: 'session', sessionId: 'codex:thr_1' },
+        assistantStream: true,
+        ...(scenario === 'only a new prompt' ? { turnWindow: { minTurns: 2 } } : {}),
+      } } }, controller.signal)
+      const stream = source[Symbol.asyncIterator]()
+      const snapshot = (await stream.next()).value
+      expect(snapshot).toMatchObject({ type: 'snapshot', cursor, hasMore: true,
+        records: [{ event: { seq: 7 } }, { event: { seq: 8, type: 'user/message' } },
+          ...latest.map(({ event }) => ({ event: { seq: event.seq } }))],
+      })
+      await stream.return?.()
+    } finally {
+      controller.abort()
+      await target.close()
+    }
+  })
+
+  it('negotiates Session V3 history and live frames when the desktop opts in without a known version', async () => {
     const sessionSurface = await import('@deepseek-ai/dsh-session/types') as unknown as {
       validateSurfaceMetadata(event: unknown): void
       validateSessionEventData(event: unknown, subject: string): void
@@ -672,7 +1023,7 @@ describe('CodexVirtualHarness', () => {
       sessionSurface.validateSessionEventData(event, 'CodeX V3 fixture')
     }
     const client = fakeCodex()
-    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' }, 'v3')
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
     const controller = new AbortController()
     const source = await target.open('session/follow', {
       args: { request: {
@@ -771,6 +1122,13 @@ describe('CodexVirtualHarness', () => {
         run: async () => {
           const client = fakeCodex()
           const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+          const original = client.request.getMockImplementation()!
+          client.request.mockImplementation(async (method, params) => {
+            const result = await original(method, params)
+            return method === 'dsh/sessionHistory' ? { ...result, header: {
+              ...result.header, model: 'gpt-5.6-sol', reasoningEffort: 'low',
+            } } : result
+          })
           await expect(
             target.dispatch(
               'session/selectModel',
@@ -790,6 +1148,14 @@ describe('CodexVirtualHarness', () => {
             ok: true,
             value: { selected: { provider: 'codex', model: 'gpt-5.6-terra', reasoningEffort: 'high' } },
           })
+          const follow = (await target.open('session/follow', { args: { request: {
+            address: { kind: 'session', sessionId: 'codex:thr_1' },
+          } } }, new AbortController().signal))[Symbol.asyncIterator]()
+          await expect(follow.next()).resolves.toMatchObject({ value: { projections: { values: { modelSelection: {
+            lastUsed: { model: 'gpt-5.6-sol', reasoningEffort: 'low' },
+            next: { model: 'gpt-5.6-terra', reasoningEffort: 'high' },
+          } } } } })
+          await follow.return?.()
           const result = await target.dispatch(
             'session/prompt',
             {
@@ -1124,6 +1490,7 @@ describe('CodexVirtualHarness', () => {
             args: { request: { workspaceId: 'codex-workspace:project:repo-project' } },
           }, new AbortController().signal)
           expect(created).toEqual({ ok: true, value: { sessionId: 'codex:new_1' } })
+          await expect(target.assertDesktopUploadSession('codex:new_1', new AbortController().signal)).resolves.toBeUndefined()
 
           const history = await target.dispatch('session/history', { args: { request: { sessionId: 'codex:new_1' as never } } }, new AbortController().signal)
           expect(history).toMatchObject({
@@ -1198,6 +1565,273 @@ describe('CodexVirtualHarness', () => {
       permissionPreset: 'workspace-write',
     }, expect.any(AbortSignal))
     await target.close()
+  })
+
+  it('keeps the chosen workspace and reuses the draft when the Host partially lists and then omits it', async () => {
+    const client = fakeCodex([], { projects: [
+      codexProject('repo-project', 'Default', ['/workspace/repo'], 0),
+      codexProject('chosen-project', 'Chosen', ['/workspace/repo'], 1),
+    ] })
+    const request = client.request.getMockImplementation()!
+    let finishList!: () => void
+    const listing = new Promise<void>(resolve => { finishList = resolve })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const controller = new AbortController()
+    const { signal } = controller
+    const clock = vi.spyOn(Date, 'now')
+    let omitDraft = false
+    const defaultWorkspace = 'codex-workspace:project:repo-project'
+    const chosenWorkspace = 'codex-workspace:project:chosen-project'
+    const workspace = (await target.open('workspace/follow', { args: {} }, signal))[Symbol.asyncIterator]()
+    try {
+      await target.selectWorkspace(defaultWorkspace, signal)
+      await workspace.next()
+      client.request.mockImplementation(async (method, params) => {
+        if (method !== 'thread/list') return request(method, params)
+        await listing
+        const response = await request(method, params)
+        return { data: response.data.flatMap((thread: Record<string, unknown>) =>
+          thread.id !== 'new_1' ? [thread] : omitDraft ? [] : [{ ...thread, cwd: '/workspace/other', projectId: null }]) }
+      })
+
+      const create = (request: { workspaceId: string; sessionId?: string }) =>
+        target.dispatch('session/create', { args: { request } }, signal)
+      const sessionId = 'codex:new_1'
+      expect(await create({ workspaceId: chosenWorkspace })).toEqual({ ok: true, value: { sessionId } })
+      expect(client.request).toHaveBeenCalledWith('thread/start', expect.objectContaining({
+        cwd: '/workspace/repo', projectId: 'chosen-project',
+      }), signal)
+      const chosenUpdate = { value: {
+        type: 'replace', value: { items: [
+          expect.objectContaining({ workspaceId: defaultWorkspace, sessionIds: ['codex:thr_1'] }),
+          expect.objectContaining({ workspaceId: chosenWorkspace, sessionIds: [sessionId] }),
+        ] },
+      } }
+      await expect(workspace.next()).resolves.toMatchObject(chosenUpdate)
+      expect(await create({ workspaceId: chosenWorkspace, sessionId })).toEqual({ ok: true, value: { sessionId } })
+      expect(client.request.mock.calls.filter(([method]) => method === 'thread/start')).toHaveLength(1)
+      finishList()
+      await expect(workspace.next()).resolves.toMatchObject(chosenUpdate)
+      await expect(target.dispatch('session/list', { args: {} }, signal)).resolves.toMatchObject({
+        value: { items: expect.arrayContaining([expect.objectContaining({
+          sessionId, agentAvailable: true, running: false, blank: true, cwd: '/workspace/repo',
+          projections: expect.objectContaining({ values: expect.objectContaining({
+            sessionListMetadata: { blank: true, lastPromptAt: null },
+          }) }),
+        })]) },
+      })
+      omitDraft = true
+      clock.mockReturnValue(Date.now() + 5_000)
+      await expect(target.workspaces(signal)).resolves.toEqual(expect.arrayContaining([
+        expect.objectContaining({ workspaceId: chosenWorkspace, sessionIds: [sessionId] }),
+      ]))
+      await expect(create({ workspaceId: chosenWorkspace, sessionId })).resolves.toEqual({ ok: true, value: { sessionId } })
+      expect(client.request.mock.calls.filter(([method]) => method === 'thread/start')).toHaveLength(1)
+      await expect(target.dispatch('session/prompt', { args: { request: {
+        sessionId, content: [{ type: 'text', text: 'First message in the selected workspace' }],
+      } } }, signal)).resolves.toEqual({ ok: true, value: { accepted: true } })
+      await expect(target.dispatch('session/list', { args: {} }, signal)).resolves.toMatchObject({
+        value: { items: expect.arrayContaining([expect.objectContaining({ sessionId, blank: false, cwd: '/workspace/repo' })]) },
+      })
+    } finally {
+      clock.mockRestore()
+      finishList()
+      controller.abort()
+      await workspace.return?.()
+      await target.close()
+    }
+  })
+
+  it('sends the workspace baseline first when a new draft completes during the opening catalog read', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    const gate = () => {
+      let release!: () => void
+      const promise = new Promise<void>(resolve => { release = resolve })
+      return { promise, release }
+    }
+    const starting = gate()
+    const finishStart = gate()
+    const listing = gate()
+    const finishList = gate()
+    const clock = vi.spyOn(Date, 'now')
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const controller = new AbortController()
+    const { signal } = controller
+    const workspaceId = 'codex-workspace:project:repo-project'
+    try {
+      await target.selectWorkspace(workspaceId, signal)
+      client.request.mockImplementation(async (method, params) => {
+        if (method === 'thread/start') {
+          starting.release()
+          await finishStart.promise
+        } else if (method === 'thread/list') {
+          listing.release()
+          await finishList.promise
+        }
+        return request(method, params)
+      })
+      const create = target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
+      await starting.promise
+      clock.mockReturnValue(Date.now() + 5_000)
+      const open = target.open('workspace/follow', { args: {} }, signal)
+      await listing.promise
+      finishStart.release()
+      await expect(create).resolves.toMatchObject({ ok: true, value: { sessionId: 'codex:new_1' } })
+      finishList.release()
+      const stream = (await open)[Symbol.asyncIterator]()
+      await expect(stream.next()).resolves.toMatchObject({ done: false, value: {
+        type: 'baseline',
+        value: { items: [expect.objectContaining({ workspaceId, sessionIds: expect.arrayContaining(['codex:new_1']) })] },
+      } })
+      await stream.return?.()
+    } finally {
+      finishStart.release()
+      finishList.release()
+      controller.abort()
+      await target.close()
+      clock.mockRestore()
+    }
+  })
+
+  it('publishes workspace membership for a newly listed thread on the existing Desktop stream', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const controller = new AbortController()
+    const { signal } = controller
+    const clock = vi.spyOn(Date, 'now')
+    const workspace = (await target.open('workspace/follow', { args: {} }, signal))[Symbol.asyncIterator]()
+    try {
+      await expect(workspace.next()).resolves.toMatchObject({ value: { type: 'baseline', value: {
+        items: [expect.objectContaining({ sessionIds: ['codex:thr_1'] })],
+      } } })
+      client.request.mockImplementation(async (method, params) => {
+        const result = await request(method, params)
+        return method === 'thread/list' ? { data: [...result.data, codexThread('newly_listed', '/workspace/repo', 'From Go')] } : result
+      })
+      clock.mockReturnValue(Date.now() + 2_001)
+      await expect(target.dispatch('session/list', { args: {} }, signal)).resolves.toMatchObject({ value: {
+        items: expect.arrayContaining([expect.objectContaining({ sessionId: 'codex:newly_listed' })]),
+      } })
+      await expect(workspace.next()).resolves.toMatchObject({ value: { type: 'replace', value: {
+        items: [expect.objectContaining({
+          workspaceId: 'codex-workspace:project:repo-project', sessionIds: ['codex:thr_1', 'codex:newly_listed'],
+        })],
+      } } })
+    } finally {
+      clock.mockRestore()
+      controller.abort()
+      await workspace.return?.()
+      await target.close()
+    }
+  })
+
+  it('discovers a newly saved Go thread without a Desktop reload and publishes its workspace and summary', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' }, 'v3')
+    const controller = new AbortController()
+    const { signal } = controller
+    const workspace = (await target.open('workspace/follow', { args: {} }, signal))[Symbol.asyncIterator]()
+    const events = (await target.open('$events', { args: {} }, signal))[Symbol.asyncIterator]()
+    const control = (await target.open('session/control', { args: {} }, signal))[Symbol.asyncIterator]()
+    try {
+      await workspace.next()
+      await events.next()
+      await control.next()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(client.request.mock.calls.filter(([method]) => method === 'thread/list')).toHaveLength(2)
+      let activity = { name: 'From Go', updatedAt: 1_700_000_100 }
+      client.request.mockImplementation(async (method, params) => {
+        const response = await request(method, params)
+        return method === 'thread/list' ? {
+          data: [{ ...codexThread('mobile', '/workspace/repo', 'From Go'), ...activity }, ...response.data],
+        } : response
+      })
+      await vi.advanceTimersByTimeAsync(10_000)
+      await expect(workspace.next()).resolves.toMatchObject({ value: { type: 'replace', value: {
+        items: [expect.objectContaining({ workspaceId: 'codex-workspace:project:repo-project', sessionIds: ['codex:mobile', 'codex:thr_1'] })],
+      } } })
+      await expect(events.next()).resolves.toMatchObject({ value: { type: 'emit', event: 'api-session/added', args: [
+        expect.objectContaining({ sessionId: 'codex:mobile', cwd: '/workspace/repo', blank: false }),
+      ] } })
+      const projectReads = client.request.mock.calls.filter(([method]) => method === 'project/list').length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(client.request.mock.calls.filter(([method]) => method === 'project/list')).toHaveLength(projectReads)
+      activity = { name: 'Renamed in Codex', updatedAt: 1_700_000_200 }
+      await vi.advanceTimersByTimeAsync(10_000)
+      await expect(control.next()).resolves.toMatchObject({ value: {
+        type: 'projection', sessionId: 'codex:mobile', changes: [{ key: 'title', val: activity.name }],
+      } })
+      await expect(events.next()).resolves.toMatchObject({ value: {
+        type: 'emit', event: 'api-session/activity', args: ['codex:mobile', activity.updatedAt * 1_000],
+      } })
+    } finally {
+      controller.abort()
+      await workspace.return?.()
+      await events.return?.()
+      await control.return?.()
+      await target.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    { status: 'idle', turnId: undefined, accepted: true },
+    { status: 'active', turnId: 'active-turn', accepted: true },
+    { status: 'active', turnId: undefined, accepted: false },
+  ])('checks the Host before cancelling without a local follow ($status, $turnId)', async ({ status, turnId, accepted }) => {
+    const client = fakeCodex([{
+      ...codexThread('thr_reopened', '/workspace/repo', 'Existing'), status: { type: status },
+      turns: turnId === undefined ? [] : [{ id: turnId, status: 'inProgress', items: [] }],
+    }])
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    try {
+      const result = await target.dispatch('session/cancel', { args: { request: { sessionId: 'codex:thr_reopened' } } }, signal)
+      expect(result).toEqual(accepted ? { ok: true, value: { accepted: true } } : expect.objectContaining({
+        ok: false, error: expect.objectContaining({ code: 'cancel-unavailable' }),
+      }))
+      expect(client.request.mock.calls.filter(([method]) => method === 'turn/interrupt')).toEqual(turnId === undefined ? [] : [
+        ['turn/interrupt', { threadId: 'thr_reopened', turnId }, signal],
+      ])
+    } finally {
+      await target.close()
+    }
+  })
+
+  it.each([
+    { status: 'idle', method: 'turn/start' },
+    { status: 'notLoaded', method: 'turn/start' },
+    { status: 'active', method: 'turn/steer' },
+    { status: 'active', method: undefined },
+  ])('reconciles a stale composer steer request against Host state $status and action $method', async ({ status, method }) => {
+    const client = fakeCodex([{
+      ...codexThread('thr_reopened', '/workspace/repo', 'Existing'),
+      status: { type: status },
+      turns: method === 'turn/steer' ? [{ id: 'known-turn', status: 'inProgress', items: [] }] : [],
+    }])
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    try {
+      const result = await target.dispatch('session/prompt', { args: { request: {
+        sessionId: 'codex:thr_reopened', mode: 'steer', requestId: 'test-submit',
+        content: [{ type: 'text', text: 'Continue after reconnect' }],
+      } } }, signal)
+      const mutations = client.request.mock.calls.filter(([name]) => name === 'turn/start' || name === 'turn/steer')
+      if (method === undefined) {
+        expect(result).toMatchObject({ ok: false, error: { code: 'steer-unavailable' } })
+        expect(mutations).toHaveLength(0)
+      } else {
+        expect(result).toEqual({ ok: true, value: { accepted: true } })
+        expect(mutations.map(([name]) => name)).toEqual([method])
+        if (method === 'turn/steer') expect(mutations[0]?.[1]).toMatchObject({ expectedTurnId: 'known-turn' })
+      }
+    } finally {
+      await target.close()
+    }
   })
 
   it('opens a freshly created blank CodeX Thread with empty history and a follow snapshot', async () => {
@@ -1985,6 +2619,38 @@ describe('CodexVirtualHarness', () => {
     ])
   })
 
+  it('recovers a turn that finishes between reading the opening history and subscribing', async () => {
+    const thread = { ...codexThread('thr_gap', '/workspace/repo', 'Recovery'), status: { type: 'active' },
+      turns: [{ id: 'turn-gap', status: 'inProgress', items: [{ id: 'question', type: 'userMessage', text: 'Question' }] }] }
+    const client = fakeCodex([thread])
+    client.request.mockRejectedValueOnce(Object.assign(new Error('History transfer busy'), { code: 'RATE_LIMITED' }))
+    const subscribe = client.subscribe.getMockImplementation()!
+    client.subscribe.mockImplementationOnce(async (...args) => {
+      thread.status.type = 'idle'
+      thread.turns[0]!.status = 'completed'
+      thread.turns[0]!.items.push({ id: 'result', type: 'agentMessage', text: 'Final answer' })
+      return subscribe(...args)
+    })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' }, 'v3')
+    const controller = new AbortController()
+    try {
+      const stream = (await target.open('session/follow', { args: { request: {
+        address: { kind: 'session', sessionId: 'codex:thr_gap' },
+      } } }, controller.signal))[Symbol.asyncIterator]()
+      await expect(stream.next()).resolves.toMatchObject({ value: { type: 'snapshot' } })
+      const types: string[] = []
+      for (let count = 0; count < 8; count += 1) {
+        const next = await stream.next()
+        const type = (next.value as { event?: { type: string } }).event?.type
+        if (type !== undefined) types.push(type)
+        if (type === 'turn/end') break
+      }
+      expect(types).toEqual(['assistant/message', 'step/end', 'turn/end'])
+      expect(client.request.mock.calls.filter(([method]) => method === 'dsh/sessionHistory')).toHaveLength(2)
+      await stream.return?.()
+    } finally { controller.abort(); await target.close() }
+  })
+
   it('runs recoverTerminalTurn before publishing api-session/status false when thread/status/changed becomes idle', async () => {
     await runScenarios(['completed-turn', 'failed-read-fallback'].map(mode => ({
       name: mode,
@@ -2015,6 +2681,9 @@ describe('CodexVirtualHarness', () => {
         try {
           await expect(events.next()).resolves.toMatchObject({ done: false, value: { type: 'ready' } })
           await expect(follow.next()).resolves.toMatchObject({ done: false, value: { type: 'snapshot' } })
+          await expect(events.next()).resolves.toMatchObject({
+            value: { type: 'emit', event: 'api-session/status', args: ['codex:thr_recovery', false] },
+          })
 
           client.emit('thr_recovery', { method: 'turn/started', params: { turn: { id: 'turn_recovery', items: [] } } })
           await expect(follow.next()).resolves.toMatchObject({ value: { event: { type: 'turn/start' } } })
@@ -2067,8 +2736,46 @@ describe('CodexVirtualHarness', () => {
     })))
   })
 
-  it('cleans up and rejects sessionFollow when the remote stream closes while subscribe is in flight', async () => {
+  it('clears native running status after a quiet active turn has completed upstream', async () => {
+    const thread = {
+      ...codexThread('thr_quiet', '/workspace/repo', 'Quiet'),
+      status: { type: 'active' },
+      turns: [] as Record<string, unknown>[],
+    }
+    const client = fakeCodex([thread])
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' }, 'v3')
+    const controller = new AbortController()
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      const events = (await target.open('$events', { args: {} }, controller.signal))[Symbol.asyncIterator]()
+      await events.next()
+      const follow = (await target.open('session/follow', {
+        args: { request: { address: { kind: 'session', sessionId: 'codex:thr_quiet' } } },
+      }, controller.signal))[Symbol.asyncIterator]()
+      await follow.next()
+      client.emit('thr_quiet', { method: 'turn/started', params: { turn: { id: 'quiet-turn', items: [] } } })
+      await expect(events.next()).resolves.toMatchObject({ value: { event: 'api-session/status', args: ['codex:thr_quiet', true] } })
+
+      thread.status = { type: 'idle' }
+      thread.turns.push({ id: 'quiet-turn', status: 'completed', items: [] })
+      await vi.advanceTimersByTimeAsync(15_000)
+      await expect(events.next()).resolves.toMatchObject({ value: { event: 'api-session/status', args: ['codex:thr_quiet', false] } })
+      await follow.return?.()
+      await events.return?.()
+    } finally {
+      controller.abort()
+      await target.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('delivers saved history before a delayed live subscription and cleans up if that subscription closes', async () => {
     const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method, params) => {
+      const response = await request(method, params)
+      return method === 'dsh/sessionHistory' ? { ...response, permissionPreset: 'workspace-write' } : response
+    })
     const streamClose = vi.fn(async () => undefined)
     let markSubscribeEntered!: () => void
     const subscribeEntered = new Promise<void>(resolve => { markSubscribeEntered = resolve })
@@ -2095,6 +2802,16 @@ describe('CodexVirtualHarness', () => {
         args: { request: { address: { kind: 'session', sessionId: 'codex:thr_1' } } },
       }, controller.signal)
       await subscribeEntered
+      const follow = (await followOpen)[Symbol.asyncIterator]()
+      await expect(follow.next()).resolves.toMatchObject({
+        done: false, value: {
+          type: 'snapshot',
+          projections: { values: { permissions: { currentValue: 'workspace-write' } } },
+          records: expect.arrayContaining([
+            expect.objectContaining({ event: expect.objectContaining({ type: 'user/message' }) }),
+          ]),
+        },
+      })
 
       capturedOnClose?.('failed')
       await expect(events.next()).resolves.toEqual({
@@ -2103,7 +2820,7 @@ describe('CodexVirtualHarness', () => {
       })
 
       resolveSubscribe({ close: streamClose })
-      await expect(followOpen).rejects.toThrow('The CodeX remote stream closed before ready.')
+      await expect(follow.next()).rejects.toThrow('The CodeX remote stream closed before ready.')
       expect(streamClose).toHaveBeenCalledOnce()
       expect((target as unknown as { follows: Set<unknown> }).follows.size).toBe(0)
 
@@ -2346,7 +3063,7 @@ function fakeCodex(extraThreads: Array<Record<string, unknown>> = [], options: F
           id: 'files_1',
           type: 'fileChange',
           status: 'completed',
-          changes: [{ path: 'src/native.ts', kind: { type: 'update' }, diff: 'private diff body' }],
+          changes: [{ path: 'src/native.ts', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-old\n+new' }],
         },
       ],
     }],
@@ -2418,7 +3135,8 @@ function fakeCodex(extraThreads: Array<Record<string, unknown>> = [], options: F
       }
     }
     if (method === 'thread/start') {
-      const created = codexThread(`new_${nextThread++}`, String(params?.cwd), '')
+      const projectId = typeof params?.projectId === 'string' ? params.projectId : undefined
+      const created = codexThread(`new_${nextThread++}`, String(params?.cwd), '', projectId)
       threads.push(created)
       return { thread: created }
     }

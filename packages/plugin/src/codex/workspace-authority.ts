@@ -23,6 +23,7 @@ const CODEX_PATH_GUARD_OPTIONS = {
 
 export interface CodexWorkspaceAuthority {
   projectIds: Set<string>
+  projectRoots: Map<string, string[]>
   roots: string[]
 }
 
@@ -106,7 +107,7 @@ export class CodexWorkspaceAuthorityService {
     }
   }
 
-  async requireCodexWorkspacePath(path: string): Promise<string> {
+  async requireCodexWorkspacePath(path: string, projectId?: string): Promise<string> {
     await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS)
     if (!isAbsolute(path)) {
       throw new RpcError('CODEX_PATH_NOT_ALLOWED', 'The CodeX working directory is not available as a Workspace.')
@@ -126,8 +127,12 @@ export class CodexWorkspaceAuthorityService {
       throw new RpcError('CODEX_PATH_NOT_ALLOWED', 'The CodeX working directory is not available as a Workspace.')
     }
     await assertAllowedWorkspacePath(candidate, CODEX_PATH_GUARD_OPTIONS)
-    const paths = await this.listCodexWorkspacePaths()
-    for (const root of paths.values()) {
+    const authority = await this.readWorkspaceAuthority()
+    const roots = projectId === undefined ? authority.roots : authority.projectRoots.get(projectId)
+    if (roots === undefined) {
+      throw new RpcError('CODEX_PROJECT_NOT_FOUND', 'The selected Codex project is no longer available.')
+    }
+    for (const root of roots) {
       try {
         if (!containsCodexPath(resolve(root), lexicalCandidate)) continue
         const canonicalRoot = await realpath(root)
@@ -199,6 +204,7 @@ export class CodexWorkspaceAuthorityService {
   ): Promise<CodexWorkspaceAuthority> {
     const pathCheckCache = new Map<string, Promise<boolean>>()
     const projectIds = new Set<string>()
+    const projectRoots = new Map<string, string[]>()
     const roots: string[] = []
     let cursor: string | null | undefined
     try {
@@ -211,8 +217,10 @@ export class CodexWorkspaceAuthorityService {
           pathCheckCache,
         )
         for (const project of result.data) {
+          const paths = project.roots.map(root => root.path)
           projectIds.add(project.id)
-          roots.push(...project.roots.map(root => root.path))
+          projectRoots.set(project.id, paths)
+          roots.push(...paths)
         }
         cursor = typeof result.nextCursor === 'string' && result.nextCursor.length > 0 ? result.nextCursor : undefined
         if (cursor === undefined) break
@@ -220,7 +228,7 @@ export class CodexWorkspaceAuthorityService {
     } catch (error) {
       if (!isProjectListFallbackError(error)) throw error
     }
-    if (roots.length > 0) return { projectIds, roots }
+    if (roots.length > 0) return { projectIds, projectRoots, roots }
 
     const threads = listedThreads ?? []
     if (listedThreads === undefined) {
@@ -235,7 +243,7 @@ export class CodexWorkspaceAuthorityService {
     for (let index = 0; index < derivedPaths.length; index += 1) {
       if (derivedAllowed[index] === true) roots.push(derivedPaths[index]!)
     }
-    return { projectIds, roots }
+    return { projectIds, projectRoots, roots }
   }
 
   private async readKnownThreadUncached(threadId: string): Promise<KnownCodexThread> {
@@ -309,13 +317,6 @@ export class CodexWorkspaceAuthorityService {
       }
     }
     throw new RpcError('CODEX_PATH_NOT_ALLOWED', 'The CodeX working directory is not available as a Workspace.')
-  }
-
-  private async listCodexWorkspacePaths(): Promise<Map<string, string>> {
-    const paths = new Map<string, string>()
-    const authority = await this.readWorkspaceAuthority()
-    for (const root of authority.roots) paths.set(normalizeCodexPathForCompare(root), root)
-    return paths
   }
 }
 
@@ -459,12 +460,6 @@ export function containsCodexPath(root: string, candidate: string): boolean {
   }
   const rel = posix.relative(normalizedRoot.normalized, normalizedCandidate.normalized)
   return rel === '' || (rel !== '..' && !rel.startsWith('../') && !posix.isAbsolute(rel))
-}
-
-export function normalizeCodexPathForCompare(path: string): string {
-  const normalized = normalizeAbsoluteCodexPath(path)
-  if (normalized !== undefined) return normalized.normalized
-  return path.replace(/[\\/]+$/u, '') || path
 }
 
 export function codexDirectoryCrumbs(root: string, path: string): CodexDirectoryEntry[] {

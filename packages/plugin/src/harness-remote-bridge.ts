@@ -495,6 +495,14 @@ export class HarnessRemoteBridge {
       this.lifetime.signal.throwIfAborted()
       return { ok: true, value: await this.hive.call(params.payload, this.logger) }
     }
+    if (this.hive && params.endpoint === 'agentBackends/image') {
+      this.lifetime.signal.throwIfAborted()
+      try {
+        return { ok: true, value: await this.hive.image(params.payload) }
+      } catch {
+        throw new RpcError('METHOD_NOT_ALLOWED', 'The requested Codex image is unavailable to this session.')
+      }
+    }
     // Dispatch opt-ins through the official unary carrier only. No stream,
     // transfer, backend routing, endpoint fallback or async gap after checking
     // the current Host policy. Built-ins retain their own validators below.

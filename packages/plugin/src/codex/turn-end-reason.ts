@@ -12,7 +12,8 @@ export function turnEndReason(turn: JsonRecord): JsonRecord {
     return { kind: 'error', error: projectTurnError(turn.error) }
   }
   if (turn.status === 'interrupted' || turn.status === 'cancelled' || turn.status === 'canceled' || turn.status === 'aborted') {
-    return { kind: 'interrupted' }
+    // Harness reserves `interrupted` for recovery after its own process exits.
+    return { kind: 'aborted', reason: { kind: 'legacy' } }
   }
   return { kind: 'completed' }
 }

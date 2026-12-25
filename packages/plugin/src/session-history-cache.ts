@@ -560,12 +560,37 @@ interface CachedCodexThreadHistory {
  * Bounded LRU cache for Codex virtual session history pages across project
  * and session switches on the same remote Host.
  */
+export interface CodexPromptReceipt {
+  threadId: string
+  turnId: string
+  requestId: string
+  itemId?: string
+}
+
 export class CodexSessionHistoryCache {
   private readonly threads = new Map<string, CachedCodexThreadHistory>()
+  private readonly promptReceipts = new Map<string, CodexPromptReceipt>()
   private readonly pendingPages = new Map<string, SharedInFlightEntry<CodexNativeHistoryPage>>()
   private readonly invalidatedAt = new Map<string, number>()
   private epoch = 0
   private minValidEpoch = 0
+
+  rememberPrompt(receipt: CodexPromptReceipt): void {
+    const key = receipt.itemId === undefined ? [receipt.threadId, receipt.turnId] : [receipt.threadId, 'item', receipt.itemId]
+    touchLru(this.promptReceipts, JSON.stringify(key), receipt, 128)
+  }
+
+  promptRequestId(threadId: string, turnId: string): string | undefined {
+    return this.promptReceipts.get(JSON.stringify([threadId, turnId]))?.requestId
+  }
+
+  promptItemRequestId(threadId: string, itemId: string): string | undefined {
+    return this.promptReceipts.get(JSON.stringify([threadId, 'item', itemId]))?.requestId
+  }
+
+  snapshotPromptReceipts(): CodexPromptReceipt[] {
+    return [...this.promptReceipts.values()]
+  }
 
   static pageKey(
     generation: HarnessSessionGeneration,
@@ -676,7 +701,7 @@ export class CodexSessionHistoryCache {
     }
     const composite = `${threadId}:${CodexSessionHistoryCache.pageKey(generation, page)}`
     const existing = this.pendingPages.get(composite)
-    if (existing !== undefined && !existing.settled) {
+    if (existing !== undefined && !existing.settled && !existing.controller.signal.aborted) {
       return attachSharedInFlight(existing, signal)
     }
     const controller = new AbortController()
@@ -723,6 +748,7 @@ export class CodexSessionHistoryCache {
   removeThread(threadId: string): void {
     this.invalidateThread(threadId)
     this.threads.delete(threadId)
+    for (const [key, receipt] of this.promptReceipts) if (receipt.threadId === threadId) this.promptReceipts.delete(key)
   }
 
   clear(): void {

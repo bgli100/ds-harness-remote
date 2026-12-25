@@ -1,7 +1,9 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import type { DisplaySession } from '@ds-harness-remote/client-core'
 import { CodexRemoteClient, projectCodexThread } from '@ds-harness-remote/client-core'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import type { HarnessSessionGeneration } from '../harness-version.js'
+import { SafeCodedError } from '../safe-error.js'
 import { CodexSessionHistoryCache } from '../session-history-cache.js'
 import type { RemoteTypertGatewayTarget, TypertGatewayRequest, TypertRpcResult } from '../typert-gateway-contract.js'
 import {
@@ -11,6 +13,7 @@ import {
   type VirtualHistoryTurnWindow,
 } from '../virtual-history-pagination.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
+import { formatCodexWeeklyQuota } from './weekly-quota.js'
 import type {
   CatalogState,
   CodexModelDirectory,
@@ -18,8 +21,10 @@ import type {
   CodexVirtualWorkspaceView,
 } from './virtual-catalog.js'
 import {
+  addSessionToWorkspace,
   CODEX_PROVIDER,
   codexModelParams,
+  codexProjectWorkspaceId,
   containsPath,
   displayTitle,
   isCodexDirectoryListing,
@@ -30,8 +35,10 @@ import {
   modelSelectionProjection,
   nativeVisibleWorkspaces,
   nativeWorkspace,
+  nativeWorkspaceBaseline,
 } from './virtual-catalog.js'
 import type { CodexImageAttachmentEntry, FollowState, PendingApproval } from './virtual-contract.js'
+import { codexThreadPages } from './thread-pages.js'
 import {
   AsyncValueQueue,
   business,
@@ -86,6 +93,11 @@ import {
 // during Web startup. Keep the short-lived snapshot so opening a Workspace and
 // its Session does not issue the same project/thread pages back-to-back.
 const CODEX_CATALOG_CACHE_MS = 2_000
+const CODEX_RECENT_THREADS_INTERVAL_MS = 10_000
+
+function sessionRunning(session: DisplaySession): boolean {
+  return session.status === 'running' || session.status === 'waiting'
+}
 
 /**
  * A plugin-owned virtual Harness target. It projects CodeX Thread/Turn data at
@@ -98,6 +110,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
 
   private catalog?: CatalogState
+  private cachedWorkspaceBaseline?: ReturnType<typeof nativeWorkspaceBaseline>
   private readonly workspaceStreams = new Set<AsyncValueQueue>()
   private readonly controlStreams = new Set<AsyncValueQueue>()
   private readonly eventStreams = new Map<string, AsyncValueQueue>()
@@ -106,13 +119,19 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private readonly pendingApprovals = new Map<string, PendingApproval>()
   private readonly pendingThreads = new Map<string, JsonRecord>()
   private readonly blankThreads = new Set<string>()
+  private readonly provisionalTitles = new Map<string, string>()
+  private readonly deletedSessions = new Set<string>()
   private readonly selectedModels = new Map<string, CodexModelSelection>()
+  private readonly nextModels = new Map<string, CodexModelSelection>()
   private readonly selectedPermissions = new Map<string, CodexPermissionPreset>()
+  private readonly lastConfirmedPermissions = new Map<string, CodexPermissionPreset>()
   private readonly usageStates = new Map<string, CodexUsageState>()
   private readonly imageAttachments = new Map<string, CodexImageAttachmentEntry>()
   private modelDirectory?: CodexModelDirectory
   private modelDirectoryPromise?: Promise<CodexModelDirectory>
   private catalogPromise?: Promise<CatalogState>
+  private readonly recentThreadsTimer: ReturnType<typeof setInterval>
+  private checkingRecentThreads = false
   private catalogLoadedAt = 0
   private lastProjectionSeq = 0
   private commandSeq = 0
@@ -124,7 +143,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   constructor(
     private readonly client: CodexClientLike,
     private readonly host: { deviceId: string; name: string },
-    private readonly sessionGeneration: HarnessSessionGeneration = 'legacy',
+    private sessionGeneration: HarnessSessionGeneration = 'legacy',
     private readonly hostCarrier?: RemoteTypertGatewayTarget,
     private readonly historyCache: CodexSessionHistoryCache = new CodexSessionHistoryCache(),
   ) {
@@ -136,13 +155,15 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       get follows() { return owner.follows },
       sessionTitle: (...args) => owner.sessionTitle(...args),
       modelSelection: (...args) => owner.modelSelection(...args),
-      permissionSelection: (...args) => owner.permissionSelection(...args),
+      permissionsProjection: (...args) => owner.permissionsProjection(...args),
       get sessionGeneration() { return owner.sessionGeneration },
       get client() { return owner.client },
       get closed() { return owner.closed },
       rememberOpenedSession: (...args) => owner.rememberOpenedSession(...args),
+      forgetDeletedSession: sessionId => owner.forgetDeletedSession(sessionId),
       nextProjectionSeq: (...args) => owner.nextProjectionSeq(...args),
       updateThreadName: (...args) => owner.updateThreadName(...args),
+      publishSessionTitle: (sessionId, title, seq) => owner.publishListProjection(sessionId, 'title', title, seq),
       publishProjection: (...args) => owner.events.publishProjection(...args),
       usageState: sessionId => owner.usageStates.get(sessionId),
       updateUsageState: (sessionId, state) => {
@@ -156,6 +177,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       emitApproval: (...args) => owner.events.emitApproval(...args),
       get imageAttachments() { return owner.imageAttachments },
       invalidateThreadHistory: threadId => owner.historyCache.invalidateThread(threadId),
+      rememberSteerReceipt: (threadId, turnId, itemId, requestId) => owner.historyCache.rememberPrompt({ threadId, turnId, itemId, requestId }),
     })
     this.events = new CodexEventCarrier({
       get workspaceStreams() { return owner.workspaceStreams },
@@ -168,7 +190,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       get pendingApprovals() { return owner.pendingApprovals },
       get client() { return owner.client },
     })
-
+    this.recentThreadsTimer = setInterval(() => { void this.checkRecentThreads() }, CODEX_RECENT_THREADS_INTERVAL_MS)
+    this.recentThreadsTimer.unref()
   }
 
   static remote(
@@ -188,10 +211,14 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   async selectWorkspace(workspaceId: string, signal?: AbortSignal): Promise<CodexVirtualWorkspaceView> {
     const catalog = await this.refreshCatalog(signal)
     const workspace = catalog.workspaces.find(item => item.workspaceId === workspaceId)
-    if (workspace === undefined) throw new Error('The selected CodeX workspace is no longer available.')
+    if (workspace === undefined) throw new SafeCodedError('WORKSPACE_NOT_FOUND', 'The selected CodeX workspace is no longer available.')
     this.selectedWorkspaceId = workspace.workspaceId
-    this.catalog = catalog
+    this.cachedWorkspaceBaseline = nativeWorkspaceBaseline(catalog, this.selectedWorkspaceId)
     return workspace
+  }
+
+  get workspaceBaseline(): ReturnType<typeof nativeWorkspaceBaseline> | undefined {
+    return this.cachedWorkspaceBaseline
   }
 
   get openedSessionId(): string | undefined {
@@ -241,7 +268,14 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<void> {
     const workspace = this.selectedWorkspace(await this.currentCatalog(signal))
-    if (!workspace?.sessionIds.includes(sessionId)) throw new Error('The selected CodeX session is no longer in this workspace.')
+    if (workspace?.sessionIds.includes(sessionId)) return
+    // thread/start is authoritative for a draft even before the workspace
+    // catalog refresh can observe its first turn.
+    const draft = this.pendingThreads.get(nativeThreadId(sessionId))
+    const cwd = string(draft?.cwd)
+    if (workspace === undefined || cwd === undefined || !containsPath(workspace.path, cwd)) {
+      throw new Error('The selected CodeX session is no longer in this workspace.')
+    }
   }
 
   registerDesktopUpload(sessionId: string, receiptId: string, part: JsonRecord): void {
@@ -281,11 +315,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case '$events/result': return business(await this.events.answerRemoteEvent(args, signal))
         case 'workspace/list': {
           const catalog = await this.refreshCatalog(signal)
-          return business(success({
-            items: nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(nativeWorkspace),
-            archivedSessionIds: catalog.sessions.filter(item => item.archived).map(item => item.id),
-            pinnedSessionIds: [],
-          }))
+          return business(success(nativeWorkspaceBaseline(catalog, this.selectedWorkspaceId)))
         }
         case 'workspace/create': return business(await this.createWorkspace(requestArg(args), signal))
         case 'workspace/rename': return business(await this.renameWorkspace(requestArg(args)))
@@ -354,7 +384,13 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const args = carrierArgs(payload)
     if (endpoint === 'workspace/follow') return this.events.workspaceFollow(signal)
     if (endpoint === 'session/control') return this.events.sessionControl(signal)
-    if (endpoint === 'session/follow') return this.live.sessionFollow(requestArg(args), signal)
+    if (endpoint === 'session/follow') {
+      const request = requestArg(args)
+      // The active client can negotiate V3 even if its install has no
+      // discoverable version manifest. Later page reads use the same format.
+      if (request.assistantStream === true) this.sessionGeneration = 'v3'
+      return this.live.sessionFollow(request, signal)
+    }
     if (endpoint === '$events') return this.events.remoteEvents(signal)
     if (endpoint === 'job/list' || endpoint === 'job/follow') return this.events.emptyJobStream(endpoint, signal)
     if (this.hostCarrier !== undefined) return this.hostCarrier.open(endpoint, payload, signal)
@@ -368,6 +404,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    clearInterval(this.recentThreadsTimer)
     for (const stream of this.workspaceStreams) stream.close()
     for (const stream of this.controlStreams) stream.close()
     for (const stream of this.eventStreams.values()) stream.close()
@@ -388,8 +425,11 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       this.client.request('thread/unsubscribe', { threadId })))
     this.pendingThreads.clear()
     this.blankThreads.clear()
+    this.provisionalTitles.clear()
     this.selectedModels.clear()
+    this.nextModels.clear()
     this.selectedPermissions.clear()
+    this.lastConfirmedPermissions.clear()
     this.imageAttachments.clear()
     this.desktopFileReceipts.clear()
   }
@@ -415,13 +455,39 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const pending = this.catalogPromise
     if (!force && pending !== undefined) return awaitWithAbort(pending, signal)
 
-    const current = loadCatalog(this.client, undefined, this.pendingThreads).then(catalog => {
+    const current = loadCatalog(this.client, undefined, this.pendingThreads, this.blankThreads).then(loaded => {
+      const catalog = this.withoutDeletedSessions(loaded)
+      const previous = this.catalog
       if (this.selectedWorkspaceId !== undefined
         && !catalog.workspaces.some(workspace => workspace.workspaceId === this.selectedWorkspaceId)) {
         this.selectedWorkspaceId = undefined
       }
       this.catalog = catalog
       this.catalogLoadedAt = Date.now()
+      // Session summaries and workspace membership come from the same scan.
+      // Deliver membership to existing followers before returning new rows.
+      this.publishWorkspaceBaseline(catalog)
+      if (previous !== undefined) {
+        const known = new Map(previous.sessions.map(session => [session.id, session]))
+        for (const session of catalog.sessions) {
+          const old = known.get(session.id)
+          if (old === undefined) {
+            this.events.emitRemoteEvent('api-session/added', [this.sessionSummary(session, {
+              blank: this.blankThreads.has(session.nativeId),
+              modelSelection: this.modelSelection(session.id, this.modelDirectory),
+              asOfSeq: this.nextProjectionSeq(),
+            })])
+            continue
+          }
+          const title = this.displaySessionTitle(session)
+          if (title !== this.displaySessionTitle(old)) this.publishListProjection(session.id, 'title', title, this.nextProjectionSeq())
+          if (session.updatedAt > old.updatedAt) this.events.emitRemoteEvent('api-session/activity', [session.id, session.updatedAt])
+          if (sessionRunning(session) !== sessionRunning(old)) {
+            const goalActive = [...this.follows].some(follow => follow.sessionId === session.id && follow.goalActive === true)
+            this.events.emitRemoteEvent('api-session/status', [session.id, sessionRunning(session) || goalActive])
+          }
+        }
+      }
       return catalog
     })
     this.catalogPromise = current
@@ -433,6 +499,41 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private async currentCatalog(signal?: AbortSignal): Promise<CatalogState> {
     return this.refreshCatalog(signal)
+  }
+
+  private async checkRecentThreads(): Promise<void> {
+    const catalog = this.catalog
+    if (this.closed || catalog === undefined || !this.eventStreams.size
+      || this.catalogPromise !== undefined || this.checkingRecentThreads) return
+    this.checkingRecentThreads = true
+    try {
+      // Avoid paging through the whole catalog unless the recent page changed.
+      const signal = AbortSignal.timeout(5_000)
+      const pages = codexThreadPages(params => this.client.request('thread/list', params, signal))
+      for await (const page of pages) {
+        if (this.closed || this.catalog !== catalog || this.catalogPromise !== undefined) break
+        const known = new Map(catalog.sessions.map(session => [session.nativeId, session]))
+        const changed = page.some(thread => {
+          const id = string(thread.id)
+          if (id === undefined || this.deletedSessions.has(`codex:${id}`)) return false
+          const old = known.get(id)
+          if (old !== undefined) {
+            const recent = projectCodexThread(thread)
+            return recent !== undefined && (recent.updatedAt > old.updatedAt || displayTitle(recent) !== displayTitle(old)
+              || sessionRunning(recent) !== sessionRunning(old))
+          }
+          const cwd = string(thread.cwd)
+          return catalog.projects.some(project => thread.projectId === project.id
+            || (cwd !== undefined && project.roots.some(root => containsPath(root.path, cwd))))
+        })
+        if (changed) await this.refreshCatalog(undefined, true)
+        break
+      }
+    } catch {
+      // A transient transport failure leaves the last confirmed catalog visible.
+    } finally {
+      this.checkingRecentThreads = false
+    }
   }
 
   private models(signal?: AbortSignal): Promise<CodexModelDirectory> {
@@ -447,7 +548,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   }
 
   private modelSelection(sessionId: string, directory?: CodexModelDirectory): CodexModelSelection {
-    const selected = this.selectedModels.get(sessionId)
+    const selected = this.nextModels.get(sessionId) ?? this.selectedModels.get(sessionId)
     if (selected !== undefined) return selected
     const session = this.catalog?.sessions.find(item => item.id === sessionId)
     if (session?.model !== undefined) {
@@ -464,10 +565,16 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return this.selectedPermissions.get(sessionId)
   }
 
-  private setPermissionSelection(sessionId: string, preset: CodexPermissionPreset | undefined): void {
+  private permissionsProjection(sessionId: string): unknown {
+    return codexPermissionsProjection(this.permissionSelection(sessionId), this.lastConfirmedPermissions.get(sessionId))
+  }
+
+  private setPermissionSelection(sessionId: string, preset: CodexPermissionPreset | undefined, lastConfirmed?: CodexPermissionPreset): void {
     if (preset === undefined) this.selectedPermissions.delete(sessionId)
     else this.selectedPermissions.set(sessionId, preset)
-    this.events.publishProjection(sessionId, 'permissions', codexPermissionsProjection(preset), this.nextProjectionSeq())
+    if (lastConfirmed === undefined) this.lastConfirmedPermissions.delete(sessionId)
+    else this.lastConfirmedPermissions.set(sessionId, lastConfirmed)
+    this.events.publishProjection(sessionId, 'permissions', this.permissionsProjection(sessionId), this.nextProjectionSeq())
   }
 
   private commandList(args: JsonRecord): unknown[] {
@@ -476,7 +583,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       name: 'permission',
       description: 'Switch the CodeX Remote sandbox mode and approval policy',
       input: { hint: '<preset>' },
-    }]
+    }, { name: 'quota', description: '查看 Codex 周额度和重置时间' }]
   }
 
   private async executeCommand(args: JsonRecord, signal: AbortSignal): Promise<unknown> {
@@ -484,6 +591,13 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const threadId = nativeThreadId(sessionId)
     const line = requiredString(args.line, 'command line').trim()
     if (!Array.isArray(args.images)) throw new Error('The CodeX command image list is required.')
+    if (line === '/quota') {
+      const commandId = `codex-quota:${++this.commandSeq}`
+      if (args.images.length) return { commandId, result: { kind: 'error', text: '请单独发送 /quota 查询周额度。' } }
+      const quota = await this.client.request('account/rateLimits/read', {}, signal).catch(() => undefined)
+      signal.throwIfAborted()
+      return { commandId, result: { kind: 'success', text: formatCodexWeeklyQuota(quota) } }
+    }
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line)
     if (match === null) return undefined
 
@@ -495,9 +609,12 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const requested = (match[1] ?? '').trim()
     if (requested === '') {
       await this.readHistoryPage(threadId, { maxMessages: 1 }, signal)
+      const preset = this.permissionSelection(sessionId)
+      const lastConfirmed = this.lastConfirmedPermissions.get(sessionId)
       return {
         commandId,
-        result: { kind: 'success', text: `current preset ${this.permissionSelection(sessionId) ?? 'Host settings (not reported)'}` },
+        result: { kind: 'success', text: preset !== undefined ? `current preset ${preset}`
+          : lastConfirmed !== undefined ? `last confirmed preset ${lastConfirmed}` : 'Host settings (not reported)' },
       }
     }
     if (!isCodexPermissionPreset(requested)) return {
@@ -514,7 +631,36 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private sessionTitle(sessionId: string): string | null {
     const session = this.catalog?.sessions.find(item => item.id === sessionId)
-    return session === undefined ? null : displayTitle(session)
+    return session === undefined ? this.provisionalTitles.get(sessionId) ?? null : this.displaySessionTitle(session)
+  }
+
+  private displaySessionTitle(session: DisplaySession): string | null {
+    return displayTitle(session) ?? this.provisionalTitles.get(session.id) ?? null
+  }
+
+  private rememberFirstPromptTitle(sessionId: string, input: JsonRecord[]): void {
+    if (this.sessionTitle(sessionId) !== null) return
+    const title = input.flatMap(part => part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])
+      .join(' ').replace(/\s+/gu, ' ').trim().slice(0, 160)
+    if (!title) return
+    if (this.provisionalTitles.size >= 128) this.provisionalTitles.delete(this.provisionalTitles.keys().next().value!)
+    this.provisionalTitles.set(sessionId, title)
+    this.publishListProjection(sessionId, 'title', title, this.nextProjectionSeq())
+  }
+
+  private publishListProjection(sessionId: string, key: 'title' | 'modelSelection', value: unknown, seq: number): void {
+    this.events.publishProjection(sessionId, key, value, seq)
+    if (this.controlStreams.size > 0 || !this.eventStreams.size) return
+    // A reloading Desktop can reopen the list before its control subscription.
+    // Use the native list-upsert event so an update in that gap survives.
+    const session = this.catalog?.sessions.find(item => item.id === sessionId)
+    if (session === undefined) return
+    const active = [...this.follows].some(follow => follow.sessionId === sessionId && follow.stepOpen)
+    this.events.emitRemoteEvent('api-session/added', [this.sessionSummary(active ? { ...session, status: 'running' } : session, {
+      blank: this.blankThreads.has(session.nativeId),
+      modelSelection: this.modelSelection(session.id, this.modelDirectory),
+      asOfSeq: seq,
+    })])
   }
 
   private async selectModel(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
@@ -537,9 +683,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       model,
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     }
-    this.selectedModels.set(sessionId, selected)
-    const seq = Date.now()
-    this.events.publishProjection(sessionId, 'modelSelection', modelSelectionProjection(selected), seq)
+    this.nextModels.set(sessionId, selected)
+    this.publishListProjection(sessionId, 'modelSelection', modelSelectionProjection(selected, this.selectedModels.get(sessionId)), this.nextProjectionSeq())
     return success({ selected })
   }
 
@@ -566,35 +711,37 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private async sessionSummaries(signal?: AbortSignal): Promise<unknown[]> {
     const catalog = await this.refreshCatalog(signal)
     const directory = await this.models(signal).catch(() => undefined)
+    const loaded = new Set(catalog.threads.filter(thread => record(thread.status).type === 'idle').map(thread => thread.id))
     return catalog.sessions.map(session => {
       const blank = this.blankThreads.has(session.nativeId)
-        || this.pendingThreads.has(session.nativeId)
       return this.sessionSummary(session, {
         blank,
+        loaded: loaded.has(session.nativeId),
         modelSelection: this.modelSelection(session.id, directory),
-        lastPromptAt: session.updatedAt || null,
       })
     })
   }
 
   private sessionSummary(
     session: DisplaySession,
-    options: { blank: boolean; modelSelection: CodexModelSelection; lastPromptAt: number | null; asOfSeq?: number },
+    options: { blank: boolean; loaded?: boolean; modelSelection: CodexModelSelection; asOfSeq?: number },
   ): unknown {
+    const running = sessionRunning(session)
     return {
       sessionId: session.id,
       updatedAt: session.updatedAt,
-      running: session.status === 'running' || session.status === 'waiting',
+      agentAvailable: options.blank || options.loaded === true || running,
+      running,
       blank: options.blank,
       ...(session.cwd === undefined ? {} : { cwd: session.cwd }),
       projections: {
         kind: 'sequenced',
         asOfSeq: options.asOfSeq ?? 0,
         values: {
-          title: displayTitle(session),
-          sessionListMetadata: { blank: options.blank, lastPromptAt: options.lastPromptAt },
-          modelSelection: modelSelectionProjection(options.modelSelection),
-          permissions: codexPermissionsProjection(this.permissionSelection(session.id)),
+          title: this.displaySessionTitle(session),
+          sessionListMetadata: { blank: options.blank, lastPromptAt: options.blank ? null : session.updatedAt || null },
+          modelSelection: modelSelectionProjection(options.modelSelection, this.selectedModels.get(session.id)),
+          permissions: this.permissionsProjection(session.id),
           imageLimits: codexImageLimitsProjection(),
           ...usageProjectionValues(this.usageStates.get(session.id)),
         },
@@ -697,10 +844,61 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     await this.client.request('thread/archive', { threadId }, signal)
     this.pendingThreads.delete(threadId)
     this.blankThreads.delete(threadId)
+    this.selectedPermissions.delete(sessionId)
+    this.lastConfirmedPermissions.delete(sessionId)
     this.historyCache.removeThread(threadId)
-    const catalog = await this.refreshCatalog(signal, true)
-    this.publishWorkspaceBaseline(catalog)
+    await this.refreshCatalog(signal, true)
     return success({ archivedSessionIds: [sessionId] })
+  }
+
+  async deleteSession(sessionId: string, signal: AbortSignal): Promise<{ deleted: true }> {
+    const threadId = nativeThreadId(sessionId)
+    const catalog = await this.currentCatalog(signal)
+    if (!nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).some(workspace => workspace.sessionIds.includes(sessionId))) {
+      throw new Error('This CodeX session is no longer in the current host catalog.')
+    }
+    const response = record(await this.client.request('thread/delete', { threadId }, signal))
+    if (response.deleted !== true) throw new Error('CodeX did not confirm the deletion.')
+    this.forgetDeletedSession(sessionId)
+    return { deleted: true }
+  }
+
+  private forgetDeletedSession(sessionId: string): void {
+    if (this.deletedSessions.has(sessionId)) return
+    this.deletedSessions.add(sessionId)
+    this.provisionalTitles.delete(sessionId)
+    this.nextModels.delete(sessionId)
+    const threadId = nativeThreadId(sessionId)
+    this.pendingThreads.delete(threadId)
+    this.blankThreads.delete(threadId)
+    this.historyCache.removeThread(threadId)
+    if (this.lastOpenedSessionId === sessionId) this.lastOpenedSessionId = undefined
+    for (const [workspaceId, opened] of this.openedWorkspaceSessions) {
+      if (opened === sessionId) this.openedWorkspaceSessions.delete(workspaceId)
+    }
+    for (const follow of [...this.follows]) {
+      if (follow.sessionId !== sessionId) continue
+      this.live.closeFollowAfterRemoteStreamClosed(follow)
+      void follow.close?.().catch(() => undefined)
+    }
+    this.events.emitRemoteEvent('api-session/removed', [sessionId])
+    if (this.catalog !== undefined) {
+      this.catalog = this.withoutDeletedSessions(this.catalog)
+      this.publishWorkspaceBaseline(this.catalog)
+    }
+  }
+
+  private withoutDeletedSessions(catalog: CatalogState): CatalogState {
+    if (!this.deletedSessions.size) return catalog
+    return {
+      ...catalog,
+      threads: catalog.threads.filter(thread => !this.deletedSessions.has(`codex:${thread.id}`)),
+      sessions: catalog.sessions.filter(session => !this.deletedSessions.has(session.id)),
+      workspaces: catalog.workspaces.map(workspace => {
+        const sessionIds = workspace.sessionIds.filter(id => !this.deletedSessions.has(id))
+        return sessionIds.length === workspace.sessionIds.length ? workspace : { ...workspace, sessionIds, sessionCount: sessionIds.length }
+      }),
+    }
   }
 
   private async createSession(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
@@ -709,26 +907,51 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const workspace = workspaceId === undefined ? undefined : catalog.workspaces.find(item => item.workspaceId === workspaceId)
     const cwd = string(request.cwd)
       ?? workspace?.path
-    if (cwd === undefined) return failure('workspace-not-found', 'The CodeX virtual Workspace was not found.')
+    if (cwd === undefined || (workspaceId !== undefined && workspace === undefined)) {
+      return failure('workspace-not-found', 'The CodeX virtual Workspace was not found.')
+    }
     if (workspace !== undefined && !containsPath(workspace.path, cwd)) {
       return failure('workspace-not-found', 'The selected directory is outside the current CodeX virtual Workspace.')
     }
+    const reusableSessionId = string(request.sessionId)
+    if (reusableSessionId !== undefined && workspace?.sessionIds.includes(reusableSessionId)
+      && this.blankThreads.has(nativeThreadId(reusableSessionId))
+      && catalog.sessions.some(session => session.id === reusableSessionId && session.cwd === cwd)) {
+      return success({ sessionId: reusableSessionId })
+    }
+    const project = catalog.projects.find(item => codexProjectWorkspaceId(item.id) === workspaceId)
     const directory = await this.models(signal)
     const selection = directory.default
     const requestedPreset = CODEX_DEFAULT_PERMISSION
     const result = record(await this.client.request('thread/start', {
       cwd,
+      ...(project === undefined || project.derived === true ? {} : { projectId: project.id }),
       model: selection.model,
       permissionPreset: requestedPreset,
     }, signal))
     const permissionPreset = codexPermissionPresetFromResponse(result) ?? requestedPreset
-    const thread = { ...record(result.thread), cwd, turns: array(record(result.thread).turns) }
+    const thread = { ...record(result.thread), cwd, turns: array(record(result.thread).turns),
+      ...(project === undefined ? {} : { projectId: project.id }),
+    }
     const projected = projectCodexThread(thread)
     if (projected === undefined) return failure('internal', 'CodeX returned an invalid Thread.')
     this.pendingThreads.set(projected.nativeId, thread)
     this.blankThreads.add(projected.nativeId)
     this.selectedModels.set(projected.id, selection)
     this.selectedPermissions.set(projected.id, permissionPreset)
+    const current = this.catalog ?? catalog
+    const chosen = current.workspaces.find(item => item.workspaceId === workspace?.workspaceId)
+    if (chosen !== undefined) {
+      const attached = { ...chosen, sessionIds: [...chosen.sessionIds] }
+      addSessionToWorkspace(attached, projected)
+      this.catalog = {
+        ...current,
+        threads: [thread, ...current.threads.filter(item => item.id !== projected.nativeId)],
+        sessions: [projected, ...current.sessions.filter(item => item.id !== projected.id)],
+        workspaces: current.workspaces.map(item => item === chosen ? attached : item),
+      }
+      this.publishWorkspaceBaseline(this.catalog)
+    }
     // A new Thread is not materialized in the upstream index until its first
     // user message. Do not make the create response wait for a full
     // project/thread rescan that cannot observe the new Thread yet. The
@@ -739,7 +962,6 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     this.events.emitRemoteEvent('api-session/added', [this.sessionSummary(projected, {
       blank: true,
       modelSelection: selection,
-      lastPromptAt: null,
       asOfSeq: seq,
     })])
     this.events.publishProjection(projected.id, 'title', displayTitle(projected), seq)
@@ -777,11 +999,22 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const input = codexPromptInput(content)
     if (input === undefined) return failure('attachment-error', 'CodeX requires supported images or a current upload receipt from this session.')
     const threadId = nativeThreadId(sessionId)
+    const wantsSteer = request.mode === 'steer'
+    let steerTurnId: string | undefined
+    if (wantsSteer) {
+      // The Desktop composer can still report running while its history
+      // subscription is being rebuilt. Verify the Host before sending.
+      const { turnId, status } = await this.turnForCommand(threadId, signal)
+      steerTurnId = turnId
+      if (steerTurnId === undefined && status !== 'idle' && status !== 'notLoaded') {
+        return failure('steer-unavailable', 'The CodeX Host could not confirm a turn to steer.')
+      }
+    }
     // Session follow/history normally hydrates this selection before the
     // composer can send. Reuse that state (and the selection captured by
     // session/create) instead of cold-loading the whole model catalog on the
     // first prompt. Only an entirely cold prompt needs model/list.
-    const knownSelection = this.selectedModels.get(sessionId)
+    const knownSelection = this.nextModels.get(sessionId) ?? this.selectedModels.get(sessionId)
       ?? (() => {
         const session = this.catalog?.sessions.find(item => item.id === sessionId)
         return session?.model === undefined ? undefined : {
@@ -792,8 +1025,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       })()
     const selection = knownSelection ?? this.modelSelection(sessionId, await this.models(signal))
     let selectedPermission = this.permissionSelection(sessionId)
-    const isFreshBlankThread = this.blankThreads.has(threadId) || this.pendingThreads.has(threadId)
-    if (!isFreshBlankThread) {
+    const isFreshBlankThread = this.blankThreads.has(threadId)
+    if (!isFreshBlankThread && steerTurnId === undefined) {
       const resumeResult = await this.client.request('thread/resume', {
         threadId,
         model: selection.model,
@@ -804,26 +1037,27 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         this.setPermissionSelection(sessionId, serverPreset)
       }
     }
-    this.pendingRequestIds.set(sessionId, string(request.requestId) ?? '')
-    const mode = request.mode === 'steer' ? 'turn/steer' : 'turn/start'
     if ([...receipts].some(id => !this.desktopFileReceipts.has(id))) {
       return failure('attachment-error', 'A CodeX upload was already submitted. Select the attachment again.')
     }
-    if (mode === 'turn/steer') {
-      const active = this.activeTurnId(threadId)
-      if (active === undefined) return failure('steer-unavailable', 'The CodeX Thread has no active turn to steer.')
+    if (steerTurnId !== undefined) {
       for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId)
-      await this.client.request(mode, { threadId, expectedTurnId: active, input }, signal)
+      await this.live.steer(sessionId, steerTurnId, input, string(request.requestId), signal)
     } else {
+      const requestId = string(request.requestId)
+      this.pendingRequestIds.set(sessionId, requestId ?? '')
       for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId)
-      await this.client.request(mode, {
+      const result = record(await this.client.request('turn/start', {
         threadId,
         input,
         ...codexModelParams(selection),
         ...(selectedPermission === undefined ? {} : { permissionPreset: selectedPermission }),
-      }, signal)
+      }, signal))
+      const turnId = string(record(result.turn).id)
+      if (requestId && turnId !== undefined) this.historyCache.rememberPrompt({ threadId, turnId, requestId })
     }
     this.blankThreads.delete(threadId)
+    if (isFreshBlankThread && steerTurnId === undefined) this.rememberFirstPromptTitle(sessionId, input)
     this.historyCache.invalidateThread(threadId)
     return success({ accepted: true })
   }
@@ -861,8 +1095,12 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private async cancel(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(request.sessionId, 'sessionId')
     const threadId = nativeThreadId(sessionId)
-    const turnId = this.activeTurnId(threadId)
-    if (turnId !== undefined) await this.client.request('turn/interrupt', { threadId, turnId }, signal)
+    const { turnId, status } = await this.turnForCommand(threadId, signal)
+    if (turnId !== undefined) {
+      await this.client.request('turn/interrupt', { threadId, turnId }, signal)
+    } else if (status !== 'idle' && status !== 'notLoaded') {
+      return failure('cancel-unavailable', 'The CodeX Host could not confirm a turn to interrupt.')
+    }
     this.historyCache.invalidateThread(threadId)
     return success({ accepted: true })
   }
@@ -873,7 +1111,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     await this.client.request('thread/name/set', { threadId: nativeThreadId(sessionId), name: title }, signal)
     const seq = this.nextProjectionSeq()
     this.updateThreadName(nativeThreadId(sessionId), title)
-    this.events.publishProjection(sessionId, 'title', title, seq)
+    this.publishListProjection(sessionId, 'title', title, seq)
     await this.refreshAndPublishWorkspaces(true)
     return success({ title, seq })
   }
@@ -890,7 +1128,6 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return success(record(this.sessionSummary(session, {
       blank: cursor < 0,
       modelSelection: this.modelSelection(sessionId, directory),
-      lastPromptAt: session.updatedAt || null,
       asOfSeq: cursor,
     })).projections)
   }
@@ -914,8 +1151,21 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   }
 
   private activeTurnId(threadId: string): string | undefined {
-    for (const follow of this.follows) if (follow.threadId === threadId && follow.stepOpen) return follow.activeTurnId
+    for (const follow of this.follows) {
+      if (follow.threadId === threadId && follow.stepOpen && follow.activeTurnId !== undefined) return follow.activeTurnId
+    }
     return undefined
+  }
+
+  private async turnForCommand(threadId: string, signal: AbortSignal): Promise<{ turnId?: string; status?: string }> {
+    const turnId = this.activeTurnId(threadId)
+    if (turnId !== undefined) return { turnId }
+    const metadata = record(await this.client.request('thread/read', { threadId, includeTurns: false }, signal))
+    const thread = record(metadata.thread)
+    const status = thread.id === threadId ? string(record(thread.status).type) : undefined
+    if (status !== 'active') return { status }
+    const page = await this.requestHistory({ threadId, maxMessages: 1 }, signal)
+    return { status, turnId: isCodexNativeHistoryPage(page, `codex:${threadId}`) ? page.activeTurnId : undefined }
   }
 
   private async readHistoryPage(
@@ -923,6 +1173,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     page: { beforeSeq?: number; throughSeq?: number; maxMessages?: number; turnWindow?: VirtualHistoryTurnWindow },
     signal?: AbortSignal,
   ): Promise<CodexNativeHistoryPage> {
+    signal?.throwIfAborted()
+    const sessionGeneration = this.sessionGeneration
     const turnWindow = normalizeVirtualHistoryTurnWindow(page.turnWindow)
     const boundedPage = {
       beforeSeq: page.beforeSeq,
@@ -932,15 +1184,15 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     }
     const knownUpdatedAt = this.catalog?.sessions.find(item => item.id === `codex:${threadId}`)?.updatedAt
     if (!this.blankThreads.has(threadId)) {
-      const cached = this.historyCache.getFreshPage(threadId, this.sessionGeneration, boundedPage, knownUpdatedAt)
+      const cached = this.historyCache.getFreshPage(threadId, sessionGeneration, boundedPage, knownUpdatedAt)
       if (cached !== undefined) {
-        this.applyHistoryMetadata(threadId, cached)
-        return cached
+        this.applyHistoryMetadata(threadId, cached, page.beforeSeq === undefined && page.throughSeq === undefined)
+        return this.reconcileHistoryPrompts(threadId, cached)
       }
     }
     const resolved = await this.historyCache.runSingleFlightPage(
       threadId,
-      this.sessionGeneration,
+      sessionGeneration,
       boundedPage,
       signal,
       async sharedSignal => {
@@ -954,7 +1206,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
             ...(boundedPage.maxMessages === undefined ? {} : { maxMessages: boundedPage.maxMessages }),
           }
           try {
-            value = record(await this.client.request('dsh/sessionHistory', {
+            value = record(await this.requestHistory({
               ...requestParams,
               ...(boundedPage.turnWindow === undefined ? {} : { turnWindow: boundedPage.turnWindow }),
             }, sharedSignal))
@@ -964,7 +1216,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
               && turnWindowError instanceof Error
               && errorCode(turnWindowError) === 'INVALID_MESSAGE'
             ) {
-              value = record(await this.client.request('dsh/sessionHistory', {
+              value = record(await this.requestHistory({
                 ...requestParams,
                 maxMessages: boundedPage.maxMessages ?? VIRTUAL_HISTORY_MAX_MESSAGES,
               }, sharedSignal))
@@ -975,7 +1227,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         } catch (error) {
           if (!isLegacySessionHistoryUnsupported(error)) {
             if (!sharedSignal.aborted && !(error instanceof Error && errorCode(error) === 'RESPONSE_TOO_LARGE')) {
-              const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage)
+              const stale = this.historyCache.getStalePage(threadId, sessionGeneration, boundedPage)
               if (stale !== undefined) return stale
             }
             throw error
@@ -992,7 +1244,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
             const code = historyError instanceof Error ? errorCode(historyError) : undefined
             if (!this.blankThreads.has(threadId) || code !== 'CODEX_UPSTREAM_ERROR') {
               if (!sharedSignal.aborted) {
-                const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage)
+                const stale = this.historyCache.getStalePage(threadId, sessionGeneration, boundedPage)
                 if (stale !== undefined) return stale
               }
               throw historyError
@@ -1001,7 +1253,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
           }
           if (string(thread.id) !== threadId) throw new Error('CodeX returned an invalid Thread history.')
           value = paginateCodexNativeHistory(
-            projectCodexNativeHistory(thread, `codex:${threadId}`, this.sessionGeneration),
+            projectCodexNativeHistory(thread, `codex:${threadId}`, sessionGeneration),
             {
               beforeSeq: page.beforeSeq,
               throughSeq: page.throughSeq,
@@ -1010,7 +1262,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
             },
           )
         }
-        value = adaptCodexHistoryPage(value, this.sessionGeneration)
+        value = adaptCodexHistoryPage(value, sessionGeneration)
         if (!isCodexNativeHistoryPage(value, `codex:${threadId}`)) {
           throw new Error('CodeX Remote returned an invalid paginated History.')
         }
@@ -1018,28 +1270,68 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
           maxMessages: boundedPage.maxMessages,
           turnWindow: boundedPage.turnWindow,
         })
+        sharedSignal.throwIfAborted()
         if (!this.blankThreads.has(threadId)) {
-          this.historyCache.setPage(threadId, this.sessionGeneration, boundedPage, bounded, knownUpdatedAt, readEpoch)
+          this.historyCache.setPage(threadId, sessionGeneration, boundedPage, bounded, knownUpdatedAt, readEpoch)
         }
         return bounded
       },
     )
-    this.applyHistoryMetadata(threadId, resolved)
-    return resolved
+    this.applyHistoryMetadata(threadId, resolved, page.beforeSeq === undefined && page.throughSeq === undefined)
+    return this.reconcileHistoryPrompts(threadId, resolved)
   }
 
-  private applyHistoryMetadata(threadId: string, value: CodexNativeHistoryPage): void {
+  private reconcileHistoryPrompts(threadId: string, page: CodexNativeHistoryPage): CodexNativeHistoryPage {
+    let requestId: string | undefined
+    let changed = false
+    const records = page.records.map(entry => {
+      const { type, data } = entry.event
+      if (type === 'turn/start') {
+        const turnId = string(record(data).nativeTurnId)
+        requestId = turnId === undefined ? undefined : this.historyCache.promptRequestId(threadId, turnId)
+        return entry
+      }
+      if (type === 'turn/end') requestId = undefined
+      if (type !== 'user/message') return entry
+      const message = record(data)
+      const itemId = string(message.id)
+      const itemRequestId = itemId === undefined ? undefined : this.historyCache.promptItemRequestId(threadId, itemId)
+      const rpcId = itemRequestId ?? requestId
+      requestId = undefined
+      const source = record(message.source)
+      if (rpcId === undefined || source.kind !== 'user' || source.rpcId !== undefined) return entry
+      changed = true
+      return { ...entry, event: { ...entry.event, data: { ...message, source: { ...source, rpcId } } } }
+    })
+    return changed ? { ...page, records } : page
+  }
+
+  private async requestHistory(params: JsonRecord, signal: AbortSignal): Promise<unknown> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.client.request('dsh/sessionHistory', params, signal)
+      } catch (error) {
+        if (attempt >= 3 || !(error instanceof Error) || errorCode(error) !== 'RATE_LIMITED') throw error
+        await delay(250 * 2 ** attempt, undefined, { signal })
+      }
+    }
+  }
+
+  private applyHistoryMetadata(threadId: string, value: CodexNativeHistoryPage, latest: boolean): void {
     const historyModel = string(value.header.model)
-    if (historyModel !== undefined) {
+    if (latest && historyModel !== undefined) {
       this.selectedModels.set(`codex:${threadId}`, {
         provider: CODEX_PROVIDER,
         model: historyModel,
         ...(string(value.header.reasoningEffort) === undefined ? {} : { reasoningEffort: string(value.header.reasoningEffort) }),
       })
     }
-    if (Object.hasOwn(value, 'permissionPreset')) {
+    if (latest && Object.hasOwn(value, 'permissionPreset')) {
       const preset = value.permissionPreset
-      this.setPermissionSelection(`codex:${threadId}`, preset === 'workspace-write' || preset === 'danger-full-access' ? preset : undefined)
+      const last = value.lastConfirmedPermissionPreset
+      this.setPermissionSelection(`codex:${threadId}`,
+        typeof preset === 'string' && isCodexPermissionPreset(preset) ? preset : undefined,
+        preset === null && typeof last === 'string' && isCodexPermissionPreset(last) ? last : undefined)
     }
     this.cacheHistoryImages(value)
   }
@@ -1083,10 +1375,10 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         projections: {
           asOfSeq: history.cursor,
           values: {
-            title: this.sessionTitle(sessionId),
+            title: this.sessionTitle(sessionId) ?? history.header.title ?? null,
             sessionListMetadata: { blank: history.cursor < 0, lastPromptAt: null },
-            modelSelection: modelSelectionProjection(this.modelSelection(sessionId, directory)),
-            permissions: codexPermissionsProjection(this.permissionSelection(sessionId)),
+            modelSelection: modelSelectionProjection(this.modelSelection(sessionId, directory), this.selectedModels.get(sessionId)),
+            permissions: this.permissionsProjection(sessionId),
             imageLimits: codexImageLimitsProjection(),
             ...usageProjectionValues(this.usageStates.get(sessionId)),
           },
@@ -1096,17 +1388,15 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   }
 
   private async refreshAndPublishWorkspaces(force = false): Promise<void> {
-    const catalog = await this.refreshCatalog(undefined, force).catch(() => undefined)
-    if (catalog !== undefined) this.publishWorkspaceBaseline(catalog)
+    await this.refreshCatalog(undefined, force).catch(() => undefined)
   }
 
   private publishWorkspaceBaseline(catalog: CatalogState): void {
-    for (const queue of this.workspaceStreams) {
-      for (const workspace of nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId)) {
-        queue.push({ type: 'upsert', workspace: nativeWorkspace(workspace) })
-      }
-      queue.push({ type: 'archived', archivedSessionIds: catalog.sessions.filter(item => item.archived).map(item => item.id) })
-    }
+    this.cachedWorkspaceBaseline = nativeWorkspaceBaseline(catalog, this.selectedWorkspaceId)
+    // Catalog timestamps are activity hints. Native upserts compare Workspace
+    // mutation timestamps, so they may discard current membership after a rescan.
+    const frame = { type: 'replace', value: this.cachedWorkspaceBaseline }
+    for (const queue of this.workspaceStreams) queue.push(frame)
   }
 }
 

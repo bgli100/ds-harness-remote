@@ -3,10 +3,11 @@ import { projectCodexModel } from '@ds-harness-remote/client-core'
 import type { HarnessSessionGeneration } from '../harness-version.js'
 import {
   normalizeVirtualHistoryTurnWindow,
+  utf8JsonByteLength,
   VirtualHistoryResponseTooLargeError,
   type VirtualHistoryTurnWindow,
 } from '../virtual-history-pagination.js'
-import { collectImageBlocks } from './codex-image-codec.js'
+import { collectImageBlocks, promptDigest } from './codex-image-codec.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
 import type { CodexModelDirectory, CodexModelSelection } from './virtual-catalog.js'
 import { CODEX_PROVIDER, modelSelectionProjection } from './virtual-catalog.js'
@@ -17,7 +18,6 @@ import {
   AsyncValueQueue,
   CODEX_IMAGE_ATTACHMENT_PREFIX,
   codexImageLimitsProjection,
-  codexPermissionsProjection,
   sessionIdFromAddress,
 } from './virtual-contract.js'
 import type { CodexNativeHistoryPage, NativeEvent, ProjectedNativeEvent, ToolEventView } from './virtual-history.js'
@@ -25,7 +25,8 @@ import {
   adaptEventData,
   appendBoundedText,
   commandText,
-  fileChangeSummary,
+  endsCodexAssistantStep,
+  fileChangeResult,
   isSurfaceEvent,
   isToolItemType,
   itemEvents,
@@ -38,6 +39,33 @@ import { turnEndReason } from './turn-end-reason.js'
 import type { CodexClientLike, JsonRecord } from './virtual-values.js'
 import { array, errorCode, integer, isRecord, nativeThreadId, optionalPositiveInteger, record, string } from './virtual-values.js'
 
+const MAX_OPENING_BACKFILL_PAGES = 3
+const MAX_OPENING_HISTORY_BYTES = 1024 * 1024
+
+function hasOpeningTranscript(history: CodexNativeHistoryPage, minimumTurns: number): boolean {
+  if (minimumTurns > 1 && history.records.filter(({ event }) => event.type === 'turn/start').length < minimumTurns) {
+    return false
+  }
+  const stepStarts = new Set<string>()
+  return history.records.some(({ event }) => {
+    const data = record(event.data)
+    if (event.type === 'step/start') {
+      stepStarts.add(`${data.turn}:${data.step}`)
+      return false
+    }
+    if (event.type !== 'user/message' && event.type !== 'assistant/message') return false
+    // The desktop groups assistant messages under their Step start. A
+    // truncated tail can contain their text without rendering any of it.
+    if (event.type === 'assistant/message' && !stepStarts.has(`${data.turn}:${data.step}`)) return false
+    const message = event.type === 'user/message' ? data : record(data.message)
+    return array(message.content).map(record).some(block =>
+      block.type === 'text'
+        ? Boolean(string(block.text)?.trim())
+        : block.type === 'image' || block.type === 'file',
+    )
+  })
+}
+
 /** Collaborates with one CodexVirtualHarness; never creates a second session or connection state. */
 export interface CodexLiveProjectionContext {
   readonly readHistoryPage: (threadId: string, page: { beforeSeq?: number; throughSeq?: number; maxMessages?: number; turnWindow?: VirtualHistoryTurnWindow; }, signal?: AbortSignal) => Promise<CodexNativeHistoryPage>
@@ -46,13 +74,15 @@ export interface CodexLiveProjectionContext {
   readonly follows: Set<FollowState>
   readonly sessionTitle: (sessionId: string) => string | null
   readonly modelSelection: (sessionId: string, directory?: CodexModelDirectory) => CodexModelSelection
-  readonly permissionSelection: (sessionId: string) => CodexPermissionPreset | undefined
+  readonly permissionsProjection: (sessionId: string) => unknown
   readonly sessionGeneration: HarnessSessionGeneration
   readonly client: CodexClientLike
   readonly closed: boolean
   readonly rememberOpenedSession: (sessionId: string) => void
+  readonly forgetDeletedSession: (sessionId: string) => void
   readonly nextProjectionSeq: () => number
   readonly updateThreadName: (threadId: string, name: string) => void
+  readonly publishSessionTitle: (sessionId: string, title: string | null, seq: number) => void
   readonly publishProjection: (sessionId: string, key: string, value: unknown, seq: number) => void
   readonly usageState: (sessionId: string) => CodexUsageState | undefined
   readonly updateUsageState: (sessionId: string, state: CodexUsageState) => void
@@ -64,18 +94,51 @@ export interface CodexLiveProjectionContext {
   readonly emitApproval: (input: { eventId: string; agentId: string; request: JsonRecord; }) => void
   readonly imageAttachments: Map<string, CodexImageAttachmentEntry>
   readonly invalidateThreadHistory?: (threadId: string) => void
+  readonly rememberSteerReceipt: (threadId: string, turnId: string, itemId: string, requestId: string) => void
 }
 
 export class CodexLiveProjection {
+  private readonly steers = new Map<string, { sessionId: string; turnId: string; digest: string; itemId?: string }>()
+
   constructor(private readonly context: CodexLiveProjectionContext) {}
+
+  async steer(sessionId: string, turnId: string, input: JsonRecord[], requestId: string | undefined, signal: AbortSignal) {
+    const request = { sessionId, turnId, digest: promptDigest(input) }
+    if (requestId) {
+      if (this.steers.size >= 128) this.steers.delete(this.steers.keys().next().value!)
+      this.steers.set(requestId, request)
+    }
+    try {
+      await this.context.client.request('turn/steer', { threadId: nativeThreadId(sessionId), expectedTurnId: turnId, input }, signal)
+    } catch (error) {
+      if (requestId && this.steers.get(requestId) === request) this.steers.delete(requestId)
+      throw error
+    }
+  }
+
+  private steerRequestId(follow: FollowState, item: JsonRecord, itemId: string): string | undefined {
+    const candidates = [...this.steers].filter(([, request]) =>
+      request.sessionId === follow.sessionId && request.turnId === follow.activeTurnId)
+    if (!candidates.length) return undefined
+    const observed = candidates.find(([, request]) => request.itemId === itemId)
+    if (observed) return observed[0]
+    const digest = promptDigest(item.content ?? item.input ?? item.text)
+    const matched = candidates.find(([, request]) => request.itemId === undefined && request.digest === digest)
+    if (matched) {
+      matched[1].itemId = itemId
+      this.context.rememberSteerReceipt(follow.threadId, matched[1].turnId, itemId, matched[0])
+    }
+    return matched?.[0]
+  }
 
   async sessionFollow(request: JsonRecord, signal: AbortSignal): Promise<AsyncIterable<unknown>> {
     const sessionId = sessionIdFromAddress(record(request.address))
     const threadId = nativeThreadId(sessionId)
+    const sessionGeneration = this.context.sessionGeneration
     // History and model metadata are independent reads. The workspace catalog
     // is refreshed after the stream is ready so a slow project/thread index
     // cannot delay the first session snapshot.
-    const historyPromise = this.context.readHistoryPage(threadId, {
+    const historyPromise = this.readOpeningHistory(threadId, {
       maxMessages: optionalPositiveInteger(request.maxMessages) ?? optionalPositiveInteger(request.limit),
       turnWindow: normalizeVirtualHistoryTurnWindow(request.turnWindow),
     }, signal).catch(error => {
@@ -99,17 +162,36 @@ export class CodexLiveProjection {
     })
     const directoryPromise = this.context.models(signal).catch(() => undefined)
     const [history, directory] = await Promise.all([historyPromise, directoryPromise])
-    const queue = new AsyncValueQueue(signal)
+    signal.throwIfAborted()
+    const subscription = new AbortController()
+    const followSignal = AbortSignal.any([signal, subscription.signal])
+    const queue = new AsyncValueQueue(followSignal)
+    const step = history.records.reduce((latest, { event }) => {
+      const data = record(event.data)
+      return data.turn === history.nextTurn ? integer(data.step) ?? latest : latest
+    }, 1)
     const follow: FollowState = {
       sessionId,
       threadId,
+      sessionGeneration,
       queue,
       nextSeq: history.cursor + 1,
       turn: history.nextTurn,
+      step,
       stepOpen: history.activeTurnId !== undefined,
       goalActive: history.goalActive,
       startedItems: new Set(),
-      completedItems: new Set(),
+      completedItems: new Set(history.records.flatMap(({ event }) => {
+        const data = record(event.data)
+        const id = event.type === 'user/message' ? string(data.id)
+          : event.type === 'assistant/message' && data.codexAssistantPhase !== undefined
+            ? string(record(data.message).id) : undefined
+        return id === undefined ? [] : [id]
+      })),
+      deliveredUserItems: new Set(history.records.flatMap(({ event }) => {
+        const id = event.type === 'user/message' ? string(record(event.data).id) : undefined
+        return id === undefined ? [] : [id]
+      })),
       streamedBlocks: new Map(),
       nextBlockIndex: 0,
       streamActive: false,
@@ -120,9 +202,10 @@ export class CodexLiveProjection {
       pendingToolImages: [],
       requestId: this.context.pendingRequestIds.get(sessionId),
       ...(history.activeTurnId === undefined ? {} : { activeTurnId: history.activeTurnId }),
+      completedTurnId: history.records.reduce<string | undefined>((latest, { event }) =>
+        event.type === 'turn/end' ? string(record(event.data).nativeTurnId) ?? latest : latest, undefined),
     }
-    this.context.follows.add(follow)
-    queue.push({
+    const snapshot = {
       type: 'snapshot',
       header: history.header,
       cursor: history.cursor,
@@ -131,56 +214,119 @@ export class CodexLiveProjection {
       projections: {
         asOfSeq: history.cursor,
         values: {
-          title: this.context.sessionTitle(sessionId),
+          title: this.context.sessionTitle(sessionId) ?? history.header.title ?? null,
           sessionListMetadata: { blank: history.cursor < 0, lastPromptAt: null },
-          modelSelection: modelSelectionProjection(this.context.modelSelection(sessionId, directory)),
-          permissions: codexPermissionsProjection(this.context.permissionSelection(sessionId)),
+          modelSelection: modelSelectionProjection(this.context.modelSelection(sessionId, directory), this.context.selectedModels.get(sessionId)),
+          permissions: this.context.permissionsProjection(sessionId),
           imageLimits: codexImageLimitsProjection(),
           ...usageProjectionValues(this.context.usageState(sessionId)),
         },
       },
-      ...(this.context.sessionGeneration === 'v3' ? { assistantStream: { revision: 0 } } : {}),
-    })
+      ...(sessionGeneration === 'v3' ? { assistantStream: { revision: 0 } } : {}),
+    }
+    this.context.follows.add(follow)
+    follow.close = async () => { subscription.abort() }
+    // History and permissions are already available. A delayed live open
+    // must not leave the native Session stuck before its first snapshot.
+    const liveReady = this.openLiveFollow(follow, followSignal)
+    void liveReady.catch(() => undefined)
+    this.context.rememberOpenedSession(sessionId)
+    const follows = this.context.follows
+    return {
+      async *[Symbol.asyncIterator]() {
+        try {
+          followSignal.throwIfAborted()
+          yield snapshot
+          await liveReady
+          yield* queue
+        } finally {
+          follows.delete(follow)
+          queue.close()
+          void follow.close?.().catch(() => undefined)
+        }
+      },
+    }
+  }
+
+  private async openLiveFollow(follow: FollowState, signal: AbortSignal): Promise<void> {
     let streamClosedBeforeReady = false
+    let lastFrameAt = Date.now()
+    let stopStatusChecks = () => {}
     try {
-      const stream = await this.context.client.subscribe(
-        threadId,
-        frame => this.acceptCodexFrame(follow, frame),
+      const stream = await this.context.client.subscribe(follow.threadId,
+        frame => {
+          lastFrameAt = Date.now()
+          if (!signal.aborted) this.acceptCodexFrame(follow, frame)
+        },
         signal,
         () => {
           streamClosedBeforeReady = true
+          stopStatusChecks()
           this.closeFollowAfterRemoteStreamClosed(follow)
-        },
-      )
+        })
       if (this.context.closed || signal.aborted || streamClosedBeforeReady) {
         await stream.close().catch(() => undefined)
         signal.throwIfAborted()
         throw new Error(streamClosedBeforeReady ? 'The CodeX remote stream closed before ready.' : 'The CodeX virtual Harness is closed.')
       }
-      follow.close = () => stream.close()
-      if (follow.goalActive) this.context.emitRemoteEvent('api-session/status', [sessionId, true])
+      const timer = setInterval(() => {
+        if (follow.activeTurnId !== undefined && Date.now() - lastFrameAt >= 10_000) {
+          void this.checkThreadActivity(follow, signal)
+        }
+      }, 15_000)
+      timer.unref()
+      stopStatusChecks = () => {
+        clearInterval(timer)
+        signal.removeEventListener('abort', stopStatusChecks)
+      }
+      signal.addEventListener('abort', stopStatusChecks, { once: true })
+      follow.close = () => {
+        stopStatusChecks()
+        return stream.close()
+      }
+      if (follow.activeTurnId !== undefined || follow.sessionGeneration === 'v3') void this.checkThreadActivity(follow, signal)
+      if (follow.goalActive) this.context.emitRemoteEvent('api-session/status', [follow.sessionId, true])
       void this.context.refreshAndPublishWorkspaces().catch(() => undefined)
     } catch (error) {
       this.context.follows.delete(follow)
-      queue.close()
+      follow.queue.close()
       throw error
     }
-    this.context.rememberOpenedSession(sessionId)
-    return queue.iterate(() => {
-      this.context.follows.delete(follow)
-      void follow.close?.().catch(() => undefined)
-    })
+  }
+
+  private async readOpeningHistory(
+    threadId: string,
+    options: { maxMessages?: number; turnWindow?: VirtualHistoryTurnWindow },
+    signal: AbortSignal,
+  ): Promise<CodexNativeHistoryPage> {
+    let history = await this.context.readHistoryPage(threadId, options, signal)
+    // The byte limit can leave just a new prompt or tool events in a view
+    // that requested multiple turns. Include recent transcript context while
+    // keeping the opening journal contiguous for live and paged events.
+    const minimumTurns = typeof options.turnWindow === 'object' && (options.turnWindow.minTurns ?? 1) > 1 ? 2 : 1
+    const backfillSignal = AbortSignal.any([signal, AbortSignal.timeout(1_500)])
+    for (let page = 0; page < MAX_OPENING_BACKFILL_PAGES && history.hasMore && !hasOpeningTranscript(history, minimumTurns); page += 1) {
+      const beforeSeq = history.records[0]?.event.seq
+      if (beforeSeq === undefined || beforeSeq <= 0) break
+      const older = await this.context.readHistoryPage(threadId, { ...options, beforeSeq }, backfillSignal).catch(() => undefined)
+      signal.throwIfAborted()
+      if (older?.records.at(-1)?.event.seq !== beforeSeq - 1) break
+      const combined = { ...history, records: [...older.records, ...history.records], hasMore: older.hasMore }
+      if (utf8JsonByteLength(combined) > MAX_OPENING_HISTORY_BYTES) break
+      history = combined
+    }
+    return history
   }
 
   acceptCodexFrame(follow: FollowState, frame: { method: string; params: unknown }): void {
     const params = record(frame.params)
+    if (frame.method === 'thread/deleted' && params.threadId === follow.threadId) {
+      this.context.forgetDeletedSession(follow.sessionId)
+      return
+    }
     if (frame.method === 'thread/name/updated') {
-      const name = string(params.threadName)
-      if (name === undefined) return
-      const seq = this.context.nextProjectionSeq()
-      this.context.updateThreadName(follow.threadId, name)
-      const title = name.trim() === '' ? null : name.slice(0, 256)
-      this.context.publishProjection(follow.sessionId, 'title', title, seq)
+      const name = string(params.threadName) ?? string(params.name)
+      if (name !== undefined) this.publishThreadName(follow, name)
       return
     }
     if (frame.method === 'thread/settings/updated') {
@@ -216,6 +362,8 @@ export class CodexLiveProjection {
     }
     if (frame.method === 'turn/started') {
       const turn = record(params.turn)
+      const turnId = string(turn.id)
+      if (turnId !== undefined && (turnId === follow.activeTurnId || turnId === follow.completedTurnId)) return
       const turnModel = projectCodexModel(turn)
       if (turnModel.model !== undefined) {
         const selected: CodexModelSelection = {
@@ -227,23 +375,25 @@ export class CodexLiveProjection {
         this.context.publishProjection(
           follow.sessionId,
           'modelSelection',
-          modelSelectionProjection(selected),
+          modelSelectionProjection(this.context.modelSelection(follow.sessionId), selected),
           this.context.nextProjectionSeq(),
         )
       }
       this.endAssistantAttempt(follow, { kind: 'abandoned' })
       this.resetLiveTurn(follow)
       follow.turn += 1
-      follow.activeTurnId = string(turn.id)
+      follow.activeTurnId = turnId
       follow.requestId = this.context.pendingRequestIds.get(follow.sessionId)
       follow.stepOpen = true
       this.pushEvent(follow, 'turn/start', { turn: follow.turn })
-      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: 1 })
+      this.pushEvent(follow, 'step/start', { turn: follow.turn, step: follow.step })
       this.context.emitRemoteEvent('api-session/status', [follow.sessionId, true])
       for (const item of array(turn.items)) this.acceptCompletedItem(follow, record(item), false)
       return
     }
     if (frame.method === 'item/started' || frame.method === 'item/completed') {
+      const turnId = string(params.turnId)
+      if (turnId !== undefined && follow.activeTurnId !== undefined && turnId !== follow.activeTurnId) return
       const item = record(params.item)
       const itemId = string(item.id)
       if (frame.method === 'item/started' && itemId !== undefined) {
@@ -325,12 +475,12 @@ export class CodexLiveProjection {
       const item = { ...previous, changes: sanitizedFileChanges(params.changes) }
       follow.liveItems.set(itemId, item)
       this.ensureToolStarted(follow, item)
-      this.emitToolResult(follow, item, fileChangeSummary(item))
+      this.emitToolResult(follow, item, fileChangeResult(item))
       return
     }
     if (frame.method === 'thread/status/changed') {
       const status = record(params.status)
-      if (status.type === 'idle' || status.type === 'systemError') {
+      if (status.type === 'idle' || status.type === 'systemError' || status.type === 'notLoaded') {
         if (follow.activeTurnId !== undefined) {
           void this.recoverTerminalTurn(follow, follow.activeTurnId)
         } else {
@@ -349,8 +499,9 @@ export class CodexLiveProjection {
         ...(previous?.reasoningEffort === undefined ? {} : { reasoningEffort: previous.reasoningEffort }),
       }
       this.context.selectedModels.set(follow.sessionId, selected)
-      const seq = this.pushEvent(follow, 'request/context', { provider: CODEX_PROVIDER, model })
-      this.context.publishProjection(follow.sessionId, 'modelSelection', modelSelectionProjection(selected), seq)
+      this.pushEvent(follow, 'request/context', { provider: CODEX_PROVIDER, model })
+      this.context.publishProjection(follow.sessionId, 'modelSelection',
+        modelSelectionProjection(this.context.modelSelection(follow.sessionId), selected), this.context.nextProjectionSeq())
       return
     }
     if (frame.method === 'turn/completed') {
@@ -372,6 +523,34 @@ export class CodexLiveProjection {
         },
       })
     }
+  }
+
+  private async checkThreadActivity(follow: FollowState, signal: AbortSignal): Promise<void> {
+    const { activeTurnId, turn } = follow
+    try {
+      const reply = record(await this.context.client.request('thread/read', {
+        threadId: follow.threadId, includeTurns: false,
+      }, AbortSignal.any([signal, AbortSignal.timeout(5_000)])))
+      const thread = record(reply.thread)
+      const status = record(thread.status).type
+      if (thread.id !== follow.threadId || signal.aborted || !this.context.follows.has(follow)
+        || follow.activeTurnId !== activeTurnId || follow.turn !== turn) return
+      const name = string(thread.name)
+      if (name !== undefined && name.trim() !== '') this.publishThreadName(follow, name)
+      if (status === 'idle' || status === 'notLoaded' || status === 'systemError') {
+        if (activeTurnId === undefined) this.context.emitRemoteEvent('api-session/status', [follow.sessionId, follow.goalActive === true])
+        else await this.recoverTerminalTurn(follow, activeTurnId)
+      }
+    } catch {
+      // The live subscription remains usable during a transient probe failure.
+    }
+  }
+
+  private publishThreadName(follow: FollowState, name: string): void {
+    const title = name.trim() === '' ? null : name.slice(0, 256)
+    if (title === this.context.sessionTitle(follow.sessionId)) return
+    this.context.updateThreadName(follow.threadId, name)
+    this.context.publishSessionTitle(follow.sessionId, title, this.context.nextProjectionSeq())
   }
 
   private async recoverTerminalTurn(follow: FollowState, activeTurnId: string): Promise<void> {
@@ -406,7 +585,7 @@ export class CodexLiveProjection {
       this.closeAllStreamBlocks(follow)
       if (follow.streamActive) this.finishStream(follow)
       this.endAssistantAttempt(follow, { kind: 'abandoned' })
-      this.pushEvent(follow, 'step/end', { turn: follow.turn, step: 1 })
+      this.pushEvent(follow, 'step/end', { turn: follow.turn, step: follow.step })
       follow.stepOpen = false
     }
     this.pushEvent(follow, 'turn/end', { turn: follow.turn, reason: turnEndReason(turn) })
@@ -424,6 +603,18 @@ export class CodexLiveProjection {
     const type = string(item.type)
     if (type === 'agentMessage' && !settleAssistant) return
     follow.completedItems.add(itemId)
+    let requestId: string | undefined
+    if (type === 'userMessage') {
+      if (follow.deliveredUserItems.has(itemId)) return
+      // A replayed item may arrive after turn/started reset the per-turn state.
+      if (follow.deliveredUserItems.size >= 4096) follow.deliveredUserItems.delete(follow.deliveredUserItems.values().next().value!)
+      follow.deliveredUserItems.add(itemId)
+      requestId = this.steerRequestId(follow, item, itemId)
+      if (requestId === undefined) {
+        requestId = follow.requestId
+        follow.requestId = undefined
+      }
+    }
     this.closeItemStreamBlocks(follow, itemId, itemText(item))
     if (type === 'agentMessage' && follow.streamActive && follow.streamedBlocks.size === 0) this.finishStream(follow)
     const supplementalImages = type === 'agentMessage' ? follow.pendingToolImages : []
@@ -431,8 +622,8 @@ export class CodexLiveProjection {
     for (const event of itemEvents(
       item,
       follow.turn,
-      1,
-      follow.requestId,
+      follow.step,
+      requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
       supplementalImages,
@@ -454,6 +645,10 @@ export class CodexLiveProjection {
         eventType: 'assistant/message',
         seq: assistantMessageSeq,
       })
+      if (endsCodexAssistantStep(item)) {
+        this.pushEvent(follow, 'step/end', { turn: follow.turn, step: follow.step })
+        this.pushEvent(follow, 'step/start', { turn: follow.turn, step: ++follow.step })
+      }
     }
     if (type === 'agentMessage' && supplementalImages.length > 0) follow.pendingToolImages = []
     follow.liveItems.delete(itemId)
@@ -476,16 +671,16 @@ export class CodexLiveProjection {
       time: Date.now(),
       data: adaptEventData(
         type,
-        type === 'assistant/message' && this.context.sessionGeneration === 'v3' && follow.assistantAttempt !== undefined
+        type === 'assistant/message' && follow.sessionGeneration === 'v3' && follow.assistantAttempt !== undefined
           ? { ...record(data), stream: follow.assistantAttempt.stream }
           : data,
-        this.context.sessionGeneration,
+        follow.sessionGeneration,
       ),
       ...(isSurfaceEvent(type)
         ? placement === undefined
           ? { surfaceOp: 'append' as const }
           : {
-            surfaceOp: this.context.sessionGeneration === 'v3'
+            surfaceOp: follow.sessionGeneration === 'v3'
               ? { op: 'replace' as const, startSeq: placement.replaceSeq, endSeq: placement.replaceSeq }
               : { op: 'replace' as const, start: placement.replaceSeq, end: placement.replaceSeq },
             sourceEventSeqs: [placement.replaceSeq],
@@ -566,8 +761,8 @@ export class CodexLiveProjection {
   }
 
   pushAssistantChunk(follow: FollowState, chunk: JsonRecord): void {
-    if (this.context.sessionGeneration !== 'v3') {
-      this.pushEvent(follow, 'assistant/chunk', { turn: follow.turn, step: 1, chunk })
+    if (follow.sessionGeneration !== 'v3') {
+      this.pushEvent(follow, 'assistant/chunk', { turn: follow.turn, step: follow.step, chunk })
       return
     }
     let attempt = follow.assistantAttempt
@@ -588,7 +783,7 @@ export class CodexLiveProjection {
           revision: follow.assistantStreamRevision,
           startedAfterSeq: attempt.startedAfterSeq,
           turn: follow.turn,
-          step: 1,
+          step: follow.step,
         },
       })
     }
@@ -617,7 +812,7 @@ export class CodexLiveProjection {
     if (attempt === undefined) return
     follow.assistantAttempt = undefined
     follow.assistantStreamRevision += 1
-    if (this.context.sessionGeneration === 'v3') {
+    if (follow.sessionGeneration === 'v3') {
       follow.queue.push({
         type: 'assistant-stream',
         frame: {
@@ -639,7 +834,7 @@ export class CodexLiveProjection {
     const call = itemEvents(
       item,
       follow.turn,
-      1,
+      follow.step,
       follow.requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
@@ -653,7 +848,7 @@ export class CodexLiveProjection {
   emitToolResult(follow: FollowState, item: JsonRecord, resultText: string): void {
     const itemId = string(item.id)
     if (itemId === undefined) return
-    const result = toolResultEvent(item, follow.turn, 1, itemId, resultText)
+    const result = toolResultEvent(item, follow.turn, follow.step, itemId, resultText)
     this.pushToolResult(follow, itemId, result)
   }
 
@@ -671,6 +866,7 @@ export class CodexLiveProjection {
   }
 
   resetLiveTurn(follow: FollowState): void {
+    follow.step = 1
     follow.startedItems.clear()
     follow.completedItems.clear()
     follow.streamedBlocks.clear()

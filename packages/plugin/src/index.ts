@@ -4,7 +4,8 @@ import type { TransferServices } from './session-transfer.js'
 import type { Context } from '@deepseek-ai/cordis'
 // Type-only: pulls the `ctx.settings` Context merge and the rc.1 forms type.
 import type { SettingsForms } from '@deepseek-ai/dsh-settings'
-import { ClientModeRuntime, type HostConnectionHandle } from './client-runtime.js'
+import { ClientModeRuntime, type DesktopReloadSelection, type HostConnectionHandle } from './client-runtime.js'
+import { watchDesktopBundle } from './desktop-code-reload.js'
 import {
   Config,
   entryConfigSchema,
@@ -28,7 +29,7 @@ import {
 import { basename, dirname } from 'node:path'
 import { HostLogStore, resolveHostLogPath } from './host-log-store.js'
 import { SafeLogger, type LogLevel } from './logging.js'
-import { safeStartupError } from './safe-error.js'
+import { safeErrorCode, safeStartupError } from './safe-error.js'
 import { HostPluginRuntime } from './service.js'
 import { bindHarnessTaskEvents } from './attention-tracker.js'
 // Cross-device model sharing: the lending side plus the borrow coordinator.
@@ -124,9 +125,27 @@ interface DshWebServerPortLike {
 
 
 export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined = undefined): void {
+  const disposeReload = watchDesktopBundle(import.meta.url, (implementation, selection) => ctx.plugin({
+    name: 'ds-harness-remote-desktop-runtime',
+    apply: child => implementation(child, entry, ctx, selection),
+  }), applyDesktop, () => {
+    const client = (safeGetService(ctx, 'dsHarnessRemoteClient') ?? safeGetService(rootContext(ctx), 'dsHarnessRemoteClient')) as
+      ClientModeRuntime | undefined
+    return client?.desktopReloadSelection?.()
+  }, message => ctx.logger.info(message))
+  if (disposeReload === undefined) applyDesktop(ctx, entry)
+  else ctx.effect(() => disposeReload, 'ds-harness-remote local code reload')
+}
+
+export function applyDesktop(
+  ctx: Context,
+  entry: EntryConfig | ConfigShape | undefined,
+  pluginCtx: Context = ctx,
+  reloadSelection?: DesktopReloadSelection,
+): void {
   ctx.inject(['webServer'], observeWebRoutes)
   const readConfig = (): ConfigInput => readEntryConfig(entry)
-  const entryId = locateEntryId(ctx)
+  const entryId = locateEntryId(pluginCtx)
   // rc.1 (DSH-0.1.7-RC1-04): the settings-namespace registry is gone. The
   // plugin declares its editable fields as the entry's volatile Cordis Config
   // (config.ts) and only records its page policy here (`auto: false` — the
@@ -139,7 +158,7 @@ export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined
   ctx.inject(['settings'], (settingsContext) => {
     const settings = settingsContext.settings
     if (isLegacySettingsProvider(settings)) return
-    settingsContext.effect(() => settings.configure({ auto: false }, ctx.fiber))
+    settingsContext.effect(() => settings.configure({ auto: false }, pluginCtx.fiber))
   })
   // The default entry uses the browser/Desktop Host connection service.
   // The separate dsh-TUI entry starts through applyTuiHost.
@@ -196,7 +215,7 @@ export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined
     const startActiveRuntime = async (activeContext: Context): Promise<void> => {
       await disposePendingControl?.()
       disposePendingControl = undefined
-      await activate(activeContext, readConfig, entryId, false, ctx)
+      await activate(activeContext, readConfig, entryId, false, pluginCtx, reloadSelection)
     }
     if (new TypertGatewaySwitch(gateway).supportsCarrier()) {
       return startActiveRuntime(runtimeContext)
@@ -229,6 +248,7 @@ async function activate(
   entryId: string,
   requireRemoteEvents = false,
   pluginCtx: Context = ctx,
+  reloadSelection?: DesktopReloadSelection,
 ): Promise<void> {
   const settings = ctx.get('settings') as SettingsServiceLike | undefined
   const connection = ctx.get('connection') as HostConnectionHandle | undefined
@@ -709,6 +729,9 @@ async function activate(
   }
 
   await ctx.effect(async () => {
+    if (clientRuntime !== undefined && reloadSelection !== undefined) {
+      clientRuntime.prepareDesktopReloadSelection(reloadSelection)
+    }
     // Resolve the tracker on every event so a Server switch cannot retain the old inbox.
     const bus = rootContext(ctx)?.events ?? ctx.events
     const disposeTaskEvents = bus?.on === undefined ? undefined
@@ -763,6 +786,11 @@ async function activate(
           }
         })()
         await startup
+        if (clientRuntime !== undefined && reloadSelection !== undefined) {
+          void clientRuntime.restoreDesktopReloadSelection(reloadSelection).catch(error => {
+            logger.warn('Remote Desktop could not restore the selection after reload', { code: safeErrorCode(error) })
+          })
+        }
         // Only the browser/Desktop connection surfaces the update notice, so a
         // Host composition without it skips the registry calls.
         if (connection !== undefined) updateChecker.start()

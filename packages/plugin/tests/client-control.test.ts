@@ -35,6 +35,7 @@ function createMockContext(overrides: Partial<ClientControlContext> = {}) {
     openRemoteWorkspace: vi.fn(async () => ({ opened: 'remote' })),
     openCodexWorkspace: vi.fn(async () => ({ opened: 'codex' })),
     createCodexWorkspace: vi.fn(async () => ({ created: 'codex' })),
+    deleteCodexSession: vi.fn(async () => ({ deleted: true as const })),
     listCursorWorkspaces: vi.fn(async () => []),
     openCursorWorkspace: vi.fn(async () => ({ opened: 'acp' })),
     createCursorWorkspace: vi.fn(async () => ({ created: 'acp' })),
@@ -57,6 +58,24 @@ function createMockContext(overrides: Partial<ClientControlContext> = {}) {
 }
 
 describe('ClientControl', () => {
+  it('reads weekly quota only from the requested active CodeX Host', async () => {
+    const weeklyQuota = { usedPercent: 20, resetsAt: 1_800_000_000, windowDurationMins: 10_080 }
+    const rpc = vi.fn(async () => ({ weeklyQuota }))
+    const { context } = createMockContext({
+      activeCodexRemote: vi.fn(() => ({ target: { deviceId: 'host-a' }, client: { rpc } }) as unknown as ConnectedRemote),
+    })
+    const control = new ClientControl(context)
+    const signal = new AbortController().signal
+    await expect(control.handleControl('codex.weeklyQuota', { targetDeviceId: 'host-b' }, signal))
+      .resolves.toMatchObject({ ok: false, error: { details: { remoteCode: 'CANCELLED' } } })
+    expect(rpc).not.toHaveBeenCalled()
+    await expect(control.handleControl('codex.weeklyQuota', { targetDeviceId: 'host-a' }, signal))
+      .resolves.toEqual({ ok: true, value: { weeklyQuota } })
+    expect(rpc).toHaveBeenCalledOnce()
+    expect(rpc).toHaveBeenCalledWith('codex.app.call', { method: 'account/rateLimits/read', params: {} }, signal)
+    expect(context.requireLocalCodex).not.toHaveBeenCalled()
+  })
+
   it('preserves exact-route precedence for codex.* and acp.* over dynamic backend routes', async () => {
     const signal = new AbortController().signal
 

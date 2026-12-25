@@ -34,6 +34,7 @@ interface CodexProjectRoot {
 
 interface CodexProject {
   id: string
+  derived?: true
   name: string
   roots: CodexProjectRoot[]
   position: number
@@ -96,6 +97,7 @@ export async function loadCatalog(
   client: CodexClientLike,
   signal?: AbortSignal,
   pendingThreads?: Map<string, JsonRecord>,
+  blankThreads?: ReadonlySet<string>,
 ): Promise<CatalogState> {
   // Project and Thread catalogs are independent App Server reads. Fetch them
   // together so a slow project index does not add its latency to the thread
@@ -106,15 +108,34 @@ export async function loadCatalog(
   ])
   let projects = projectsResult
   if (pendingThreads !== undefined) {
-    const listedIds = new Set(threads.map(thread => string(thread.id)).filter((id): id is string => id !== undefined))
+    const listedIndices = new Map(threads.map((thread, index) => [string(thread.id), index]))
+    const missing: JsonRecord[] = []
     for (const [threadId, thread] of pendingThreads) {
-      if (listedIds.has(threadId)) pendingThreads.delete(threadId)
-      else threads.unshift(thread)
+      const index = listedIndices.get(threadId)
+      if (index === undefined) {
+        missing.unshift(thread)
+      } else if (blankThreads?.has(threadId)) {
+        // An unmaterialized draft can appear briefly with incomplete project
+        // metadata, then disappear from the next page. Keep the confirmed
+        // project and directory until the first prompt.
+        const listed = threads[index]!
+        const projectId = string(thread.projectId)
+        threads[index] = {
+          ...thread,
+          ...listed,
+          cwd: thread.cwd ?? listed.cwd,
+          ...(projectId === undefined ? {} : { projectId }),
+        }
+      } else {
+        pendingThreads.delete(threadId)
+      }
     }
+    threads.unshift(...missing)
   }
   if (projects.length === 0) {
     projects = deriveCodexCwdWorkspaces(threads).map(workspace => ({
       id: workspace.id,
+      derived: true,
       name: workspace.name,
       roots: [{ path: workspace.path }],
       position: workspace.position,
@@ -184,7 +205,7 @@ async function loadCodexProjects(client: CodexClientLike, signal?: AbortSignal):
   return projects.sort((left, right) => left.position - right.position || left.name.localeCompare(right.name) || left.id.localeCompare(right.id))
 }
 
-export async function loadModelDirectory(client: CodexClientLike, signal?: AbortSignal): Promise<CodexModelDirectory> {
+export async function loadModelDirectory(client: Pick<CodexClientLike, 'request'>, signal?: AbortSignal): Promise<CodexModelDirectory> {
   const models = new Map<string, CodexModelView>()
   let defaultModelId: string | undefined
   let cursor: string | null | undefined
@@ -254,6 +275,14 @@ export function nativeVisibleWorkspaces(catalog: CatalogState, selectedWorkspace
   return catalog.workspaces.filter(workspace => workspace.sessionIds.length > 0 || workspace.workspaceId === selectedWorkspaceId)
 }
 
+export function nativeWorkspaceBaseline(catalog: CatalogState, selectedWorkspaceId?: string) {
+  return {
+    items: nativeVisibleWorkspaces(catalog, selectedWorkspaceId).map(nativeWorkspace),
+    archivedSessionIds: catalog.sessions.filter(item => item.archived).map(item => item.id),
+    pinnedSessionIds: [],
+  }
+}
+
 function projectWorkspace(project: CodexProject): CodexVirtualWorkspaceView {
   const root = project.roots[0]!
   return {
@@ -309,7 +338,7 @@ function findProjectWorkspace(
   return match === undefined ? undefined : workspaceByProjectId.get(match.project.id)
 }
 
-function addSessionToWorkspace(workspace: CodexVirtualWorkspaceView, session: DisplaySession): void {
+export function addSessionToWorkspace(workspace: CodexVirtualWorkspaceView, session: DisplaySession): void {
   if (!workspace.sessionIds.includes(session.id)) {
     workspace.sessionIds.push(session.id)
     workspace.sessionCount = workspace.sessionIds.length
@@ -336,8 +365,8 @@ export function modelSelection(): CodexModelSelection {
   return { provider: CODEX_PROVIDER, model: CODEX_MODEL }
 }
 
-export function modelSelectionProjection(selection: CodexModelSelection): { lastUsed: CodexModelSelection; next: CodexModelSelection } {
-  return { lastUsed: selection, next: selection }
+export function modelSelectionProjection(next: CodexModelSelection, lastUsed = next): { lastUsed: CodexModelSelection; next: CodexModelSelection } {
+  return { lastUsed, next }
 }
 
 export function modelCatalog(directory: CodexModelDirectory): unknown {
@@ -366,6 +395,7 @@ function reasoningEffortName(effort: string): string {
     xhigh: 'Extra High',
     max: 'Max',
     ultra: 'Ultra',
+    persistent: 'Persistent',
   }
   return names[effort] ?? effort
 }
