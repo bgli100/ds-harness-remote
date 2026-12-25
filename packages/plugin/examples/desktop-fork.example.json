@@ -2,5 +2,5 @@
   "repository": "owner/ds-harness-remote",
   "branch": "desktop-release",
   "destination": "/absolute/path/to/installed/ds-harness-remote/dist",
-  "cache": "/absolute/path/to/desktop-fork.git"
+  "cache": "/absolute/path/to/desktop-fork-cache"
 }

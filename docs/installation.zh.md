@@ -25,7 +25,7 @@ Web Host 改用实际启动它的 `dsh`、`DSH_HOME` 和 profile（通常为 `we
 `desktop-fork.local.json`，填写 fork、发布分支、插件的 `dist` 目录和本地缓存目录。
 在 `dist` 中创建 `desktop-hot-reload` 文件后，可由本机定时器运行
 `python3 scripts/sync-desktop-fork.py /path/to/desktop-fork.local.json`。
-更新器从同一个 Git 提交读取两个 bundle，只替换内容有变化的文件，先写客户端 bundle，再替换 Node 入口以触发热重载。
+更新器通过 GitHub API 读取同一个 Git 提交中的两个 bundle，核对内容后先写客户端 bundle，再替换 Node 入口以触发热重载。
 私有 TURN 和配对信息由本机独立配置。
 
 ## Linux：DSH + 一次性注册 + 开机自启
