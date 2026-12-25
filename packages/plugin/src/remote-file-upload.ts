@@ -9,7 +9,9 @@ import { BINARY_UPLOAD_CHUNK_BYTES } from '@ds-harness-remote/protocol'
 type UploadFeatures = { binaryUpload?: boolean; memberRelayUpload?: boolean }
 const CHUNK = 64 * 1024
 
-type UploadClient = Pick<RemoteClientCore, 'rpc'> & Partial<Pick<RemoteClientCore, 'getStats'>>
+type UploadClient = {
+  rpc(method: string, params: object, signal?: AbortSignal): Promise<unknown>
+} & Partial<Pick<RemoteClientCore, 'getStats'>>
 type UploadOutcome =
   | { status: 'accepted'; name: string; path: string; bytes: number }
   | { status: 'rejected' | 'unknown' }

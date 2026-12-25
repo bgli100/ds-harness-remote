@@ -18,6 +18,7 @@ import type { JsonRecord } from './virtual-values.js'
 import { array, CODEX_SESSION_PREFIX, hashString, integer, normalizeTime, record, string } from './virtual-values.js'
 
 const MAX_LIVE_TOOL_OUTPUT = 128 * 1024
+const MAX_FILE_CHANGE_RESULT = 8 * 1024
 
 const CODEX_PAGE_ENVELOPE_HEADROOM_BYTES = 2048
 
@@ -38,6 +39,7 @@ export interface CodexNativeHistory {
     id: string
     createdAt: number
     cwd?: string
+    title?: string
     model?: string
     reasoningEffort?: string
     isSeeded?: boolean
@@ -67,6 +69,10 @@ export interface ProjectedNativeEvent {
   type: string
   data: unknown
   view?: ToolEventView
+}
+
+export function endsCodexAssistantStep(item: JsonRecord): boolean {
+  return item.type === 'agentMessage' && (item.phase === 'commentary' || item.phase === 'final_answer')
 }
 
 export function projectCodexNativeHistory(
@@ -118,8 +124,9 @@ export function projectCodexNativeHistory(
     const turnActive = isActiveCodexTurn(turn)
     const nativeTurnId = typeof turn.id === 'string' && turn.id.length > 0 ? turn.id : undefined
     const time = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now()
+    let step = 1
     append('turn/start', { turn: turnNumber, ...(nativeTurnId === undefined ? {} : { nativeTurnId }) }, time)
-    append('step/start', { turn: turnNumber, step: 1 }, time)
+    append('step/start', { turn: turnNumber, step }, time)
     for (let itemIndex = 0;itemIndex < turnItems.length;itemIndex += 1) {
       const item = turnItems[itemIndex]!
       let toolCallSeq: number | undefined
@@ -134,7 +141,7 @@ export function projectCodexNativeHistory(
       for (const event of itemEvents(
         item,
         turnNumber,
-        1,
+        step,
         undefined,
         selection,
         sessionId,
@@ -159,12 +166,17 @@ export function projectCodexNativeHistory(
         )
         if (event.type === 'tool/call') toolCallSeq = eventSeq
       }
+      if (endsCodexAssistantStep(item)) {
+        const boundary = normalizeTime(item.createdAt) || time
+        append('step/end', { turn: turnNumber, step }, boundary)
+        append('step/start', { turn: turnNumber, step: ++step }, boundary)
+      }
     }
     // Promote the already projected blocks so the tool and final reply share
     // attachment IDs and the Host never decodes a second copy of the image.
     finalReply?.push(...toolImages)
     if (turnActive) continue
-    append('step/end', { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
+    append('step/end', { turn: turnNumber, step }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
     append('turn/end', {
       turn: turnNumber,
       ...(nativeTurnId === undefined ? {} : { nativeTurnId }),
@@ -172,12 +184,14 @@ export function projectCodexNativeHistory(
     }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time)
   }
   const projected = projectCodexThread(thread)
+  const title = projected?.title?.trim() || projected?.preview?.trim()
   return {
     header: {
       version: sessionGeneration === 'v3' ? 3 : 1,
       id: sessionId,
       createdAt: projected?.createdAt ?? Date.now(),
       ...(projected?.cwd === undefined ? {} : { cwd: projected.cwd }),
+      ...(title ? { title: title.slice(0, 256) } : {}),
       ...(projected?.model === undefined ? {} : { model: projected.model }),
       ...(projected?.reasoningEffort === undefined ? {} : { reasoningEffort: projected.reasoningEffort }),
       ...(sessionGeneration === 'v3' ? { isSeeded: false } : {}),
@@ -349,6 +363,8 @@ export function itemEvents(
     data: {
       turn,
       step,
+      ...(endsCodexAssistantStep(item) ? { codexAssistantPhase: item.phase } : {}),
+      ...(type === 'reasoning' ? { codexReasoningSummary: itemText({ content: item.summary }) ?? '' } : {}),
       message: {
         id,
         role: 'assistant',
@@ -485,7 +501,7 @@ function toolEventName(type: string): string {
 }
 
 function toolResultText(item: JsonRecord, type: string, text?: string): string {
-  if (type === 'fileChange') return fileChangeSummary(item)
+  if (type === 'fileChange') return fileChangeResult(item)
   if (type === 'webSearch') {
     const count = array(item.results).length
     return count === 0 ? 'Web search completed.' : `Web search returned ${count} result${count === 1 ? '' : 's'}.`
@@ -652,23 +668,28 @@ function toolArguments(item: JsonRecord): JsonRecord {
   return { name: item.name ?? item.tool ?? item.type ?? 'tool', arguments: item.arguments ?? item.input ?? {} }
 }
 
-export function fileChangeSummary(item: JsonRecord): string {
-  const changes = array(item.changes).map(value => {
+export function fileChangeResult(item: JsonRecord): string {
+  const changes = array(item.changes).slice(0, 40).map(value => {
     const change = record(value)
     const path = string(change.path)
     const kind = typeof change.kind === 'string' ? change.kind : string(record(change.kind).type)
-    return [kind, path].filter((part): part is string => part !== undefined && part.length > 0).join(' ')
+    const heading = [kind, path].filter((part): part is string => part !== undefined && part.length > 0).join(' ')
+    const diff = string(change.diff)?.slice(0, MAX_FILE_CHANGE_RESULT + 1)
+    return diff?.trim() ? `${heading}\n${diff}` : heading
   }).filter(Boolean)
-  return changes.length === 0 ? 'File changes completed.' : changes.join('\n')
+  const result = changes.join('\n\n') || 'File changes completed.'
+  const notice = '\n… diff truncated …'
+  return result.length <= MAX_FILE_CHANGE_RESULT ? result : result.slice(0, MAX_FILE_CHANGE_RESULT - notice.length) + notice
 }
 
 export function sanitizedFileChanges(value: unknown): JsonRecord[] {
-  return array(value).flatMap(raw => {
+  return array(value).slice(0, 40).flatMap(raw => {
     const change = record(raw)
     const path = string(change.path)
     if (path === undefined) return []
     const kind = typeof change.kind === 'string' ? change.kind : string(record(change.kind).type)
-    return [{ path, ...(kind === undefined ? {} : { kind }) }]
+    const diff = string(change.diff)?.slice(0, MAX_FILE_CHANGE_RESULT + 1)
+    return [{ path, ...(kind === undefined ? {} : { kind }), ...(diff === undefined ? {} : { diff }) }]
   })
 }
 

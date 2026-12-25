@@ -1782,6 +1782,9 @@ Minimum version required to store current data is: ` + bestVersion + `.
   var localeNamespace = "ds-harness-remote", en = {
     downloadRemoteOriginal: "Download remote original",
     downloadRemoteOriginalFailed: "Could not download the remote original.",
+    deleteCodexSession: "Permanently delete session\u2026",
+    deleteCodexSessionConfirm: "Permanently delete \u201C{title}\u201D and its conversation history from the Host?",
+    deleteCodexSessionFailed: "Deletion could not be confirmed. Check the session list and wait for any active turn to finish.",
     uploadTooLarge: "The file exceeds the current upload limit of {size}.",
     relayUploadTooLarge: "The file exceeds the current upload limit of {size}. Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.",
     serverSavedLive: "Server address saved and applied.",
@@ -1941,6 +1944,8 @@ If a code was sent, recover the original submission without changing it.`,
     associationSaved: "Associated. Restart Harness to apply.",
     signedOut: "Signed out and disconnected from Remote.",
     remoteRequestFailed: "Remote mode request failed.",
+    codexWeeklyRemaining: "{percent}% weekly left",
+    codexWeeklyReset: "Resets {time}",
     remoteControlUnavailable: "Remote plugin control is still starting. Restart DSH if it stays unavailable.",
     identityCorrupted: "Local Remote identity is corrupted. Reset the identity in Settings to recover.",
     credentialsCorrupted: "Local Remote credentials are corrupted. Sign out or reset the identity in Settings to recover.",
@@ -2294,6 +2299,9 @@ If a code was sent, recover the original submission without changing it.`,
   }, zh = {
     downloadRemoteOriginal: "\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6",
     downloadRemoteOriginalFailed: "\u65E0\u6CD5\u4E0B\u8F7D\u8FDC\u7A0B\u539F\u6587\u4EF6\u3002",
+    deleteCodexSession: "\u6C38\u4E45\u5220\u9664\u4F1A\u8BDD\u2026",
+    deleteCodexSessionConfirm: "\u6C38\u4E45\u5220\u9664\u4E3B\u673A\u4E0A\u7684\u300C{title}\u300D\u53CA\u5176\u4F1A\u8BDD\u8BB0\u5F55\uFF1F",
+    deleteCodexSessionFailed: "\u5220\u9664\u7ED3\u679C\u5F85\u786E\u8BA4\u3002\u8BF7\u5237\u65B0\u4F1A\u8BDD\u5217\u8868\uFF0C\u7B49\u6B63\u5728\u8FD0\u884C\u7684\u56DE\u5408\u7ED3\u675F\u540E\u518D\u8BD5\u3002",
     uploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002",
     relayUploadTooLarge: "\u6587\u4EF6\u8D85\u8FC7\u5F53\u524D\u8FDE\u63A5\u7684\u5355\u6587\u4EF6\u4E0A\u4F20\u4E0A\u9650\uFF08{size}\uFF09\u3002Relay \u548C TURN \u4E0A\u4F20\u65F6\uFF0C\u666E\u901A\u7528\u6237\u6BCF\u4E2A\u6587\u4EF6\u6700\u591A 20 MiB\uFF0C\u652F\u6301\u4F1A\u5458\u989D\u5EA6\u7684\u8FDE\u63A5\u6700\u591A 100 MiB\u3002",
     serverSavedLive: "\u670D\u52A1\u5668\u5730\u5740\u5DF2\u4FDD\u5B58\u5E76\u751F\u6548\u3002",
@@ -2453,6 +2461,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     associationSaved: "\u5173\u8054\u6210\u529F\u3002\u91CD\u542F Harness \u540E\u751F\u6548\u3002",
     signedOut: "\u5DF2\u9000\u51FA\u8D26\u53F7\u5E76\u65AD\u5F00 Remote \u8FDE\u63A5\u3002",
     remoteRequestFailed: "\u8FDC\u7A0B\u6A21\u5F0F\u8BF7\u6C42\u5931\u8D25\u3002",
+    codexWeeklyRemaining: "\u5468\u5269 {percent}%",
+    codexWeeklyReset: "{time} \u91CD\u7F6E",
     remoteControlUnavailable: "Remote \u63D2\u4EF6\u63A7\u5236\u901A\u9053\u4ECD\u5728\u542F\u52A8\uFF1B\u5982\u679C\u4E00\u76F4\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u542F DSH\u3002",
     identityCorrupted: "\u672C\u673A Remote \u8EAB\u4EFD\u6587\u4EF6\u635F\u574F\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u91CD\u7F6E\u8EAB\u4EFD\u3002",
     credentialsCorrupted: "\u672C\u673A Remote \u767B\u5F55\u51ED\u636E\u5DF2\u635F\u574F\uFF0C\u8BF7\u5728\u8BBE\u7F6E\u4E2D\u9000\u51FA\u8D26\u53F7\u6216\u91CD\u7F6E\u8EAB\u4EFD\u3002",
@@ -2806,6 +2816,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }, ru = {
     downloadRemoteOriginal: "\u0421\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B \u0441 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0433\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043A\u0430\u0447\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u044B\u0439 \u0444\u0430\u0439\u043B.",
+    deleteCodexSession: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0441\u0435\u0430\u043D\u0441 \u043D\u0430\u0432\u0441\u0435\u0433\u0434\u0430\u2026",
+    deleteCodexSessionConfirm: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \xAB{title}\xBB \u0438 \u0432\u0441\u044E \u0435\u0433\u043E \u0438\u0441\u0442\u043E\u0440\u0438\u044E \u0441 \u0445\u043E\u0441\u0442\u0430 \u043D\u0430\u0432\u0441\u0435\u0433\u0434\u0430?",
+    deleteCodexSessionFailed: "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u043F\u043E \u0441\u043F\u0438\u0441\u043A\u0443 \u0441\u0435\u0430\u043D\u0441\u043E\u0432. \u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u044F \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0445\u043E\u0434\u0430 \u043F\u0435\u0440\u0435\u0434 \u043F\u043E\u0432\u0442\u043E\u0440\u043E\u043C.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}).",
     relayUploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0435\u0442 \u0442\u0435\u043A\u0443\u0449\u0438\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 ({size}). \u0427\u0435\u0440\u0435\u0437 Relay \u0438 TURN \u043B\u0438\u043C\u0438\u0442 \u0441\u043E\u0441\u0442\u0430\u0432\u043B\u044F\u0435\u0442 20 \u041C\u0438\u0411 \u043D\u0430 \u0444\u0430\u0439\u043B \u0438\u043B\u0438 100 \u041C\u0438\u0411, \u0435\u0441\u043B\u0438 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u043B\u0438\u043C\u0438\u0442 \u043F\u043E\u0434\u043F\u0438\u0441\u043A\u0438.",
     serverSavedLive: "\u0410\u0434\u0440\u0435\u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D \u0438 \u043F\u0440\u0438\u043C\u0435\u043D\u0451\u043D.",
@@ -2965,6 +2978,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     associationSaved: "\u041F\u0440\u0438\u0432\u044F\u0437\u043A\u0430 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430. \u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 Harness, \u0447\u0442\u043E\u0431\u044B \u043F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C.",
     signedOut: "\u0412\u044B \u0432\u044B\u0448\u043B\u0438 \u0438\u0437 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430 \u0438 \u043E\u0442\u043A\u043B\u044E\u0447\u0438\u043B\u0438\u0441\u044C \u043E\u0442 Remote.",
     remoteRequestFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0437\u0430\u043F\u0440\u043E\u0441\u0430 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u043E\u0433\u043E \u0440\u0435\u0436\u0438\u043C\u0430.",
+    codexWeeklyRemaining: "\u041D\u0430 \u043D\u0435\u0434\u0435\u043B\u044E \u043E\u0441\u0442\u0430\u043B\u043E\u0441\u044C {percent}%",
+    codexWeeklyReset: "\u0421\u0431\u0440\u043E\u0441 {time}",
     remoteControlUnavailable: "\u0423\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u043C Remote \u0435\u0449\u0451 \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u0435\u0442\u0441\u044F. \u0415\u0441\u043B\u0438 \u043E\u043D\u043E \u043E\u0441\u0442\u0430\u043D\u0435\u0442\u0441\u044F \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u043C, \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 DSH.",
     identityCorrupted: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u0438\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u043E\u0441\u0442\u044C Remote \u043F\u043E\u0432\u0440\u0435\u0436\u0434\u0435\u043D\u0430. \u0427\u0442\u043E\u0431\u044B \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443, \u0441\u0431\u0440\u043E\u0441\u044C\u0442\u0435 \u0438\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u043E\u0441\u0442\u044C \u0432 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445.",
     credentialsCorrupted: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0443\u0447\u0451\u0442\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435 Remote \u043F\u043E\u0432\u0440\u0435\u0436\u0434\u0435\u043D\u044B. \u0427\u0442\u043E\u0431\u044B \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443, \u0432\u044B\u0439\u0434\u0438\u0442\u0435 \u0438\u0437 \u0430\u043A\u043A\u0430\u0443\u043D\u0442\u0430 \u0438\u043B\u0438 \u0441\u0431\u0440\u043E\u0441\u044C\u0442\u0435 \u0438\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u043E\u0441\u0442\u044C \u0432 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445.",
@@ -3318,6 +3333,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   }, uk = {
     downloadRemoteOriginal: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B \u0456\u0437 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E",
     downloadRemoteOriginalFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B.",
+    deleteCodexSession: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \u0441\u0435\u0430\u043D\u0441 \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438\u2026",
+    deleteCodexSessionConfirm: "\u0412\u0438\u0434\u0430\u043B\u0438\u0442\u0438 \xAB{title}\xBB \u0442\u0430 \u0456\u0441\u0442\u043E\u0440\u0456\u044E \u0440\u043E\u0437\u043C\u043E\u0432\u0438 \u0437 \u0445\u043E\u0441\u0442\u0430 \u043D\u0430\u0437\u0430\u0432\u0436\u0434\u0438?",
+    deleteCodexSessionFailed: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0443 \u0441\u043F\u0438\u0441\u043A\u0443 \u0441\u0435\u0430\u043D\u0441\u0456\u0432. \u0414\u043E\u0447\u0435\u043A\u0430\u0439\u0442\u0435\u0441\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043D\u044F \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0445\u043E\u0434\u0443 \u043F\u0435\u0440\u0435\u0434 \u043F\u043E\u0432\u0442\u043E\u0440\u043E\u043C.",
     uploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}).",
     relayUploadTooLarge: "\u0424\u0430\u0439\u043B \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0443\u0454 \u043F\u043E\u0442\u043E\u0447\u043D\u0438\u0439 \u043B\u0456\u043C\u0456\u0442 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F ({size}). \u0427\u0435\u0440\u0435\u0437 Relay \u0456 TURN \u043B\u0456\u043C\u0456\u0442 \u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C 20 \u041C\u0456\u0411 \u043D\u0430 \u0444\u0430\u0439\u043B \u0430\u0431\u043E 100 \u041C\u0456\u0411, \u044F\u043A\u0449\u043E \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 \u043B\u0456\u043C\u0456\u0442 \u043F\u0435\u0440\u0435\u0434\u043F\u043B\u0430\u0442\u0438.",
     serverSavedLive: "\u0410\u0434\u0440\u0435\u0441\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0439 \u0437\u0430\u0441\u0442\u043E\u0441\u043E\u0432\u0430\u043D\u043E.",
@@ -3477,6 +3495,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     associationSaved: "\u041F\u0440\u0438\u0432\u02BC\u044F\u0437\u0430\u043D\u043E. \u041F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0456\u0442\u044C Harness, \u0449\u043E\u0431 \u0437\u0430\u0441\u0442\u043E\u0441\u0443\u0432\u0430\u0442\u0438.",
     signedOut: "\u0412\u0438 \u0432\u0438\u0439\u0448\u043B\u0438 \u0437 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u043E\u0433\u043E \u0437\u0430\u043F\u0438\u0441\u0443 \u0439 \u0432\u0456\u0434\u043A\u043B\u044E\u0447\u0438\u043B\u0438\u0441\u044F \u0432\u0456\u0434 Remote.",
     remoteRequestFailed: "\u041F\u043E\u043C\u0438\u043B\u043A\u0430 \u0437\u0430\u043F\u0438\u0442\u0443 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u043E\u0433\u043E \u0440\u0435\u0436\u0438\u043C\u0443.",
+    codexWeeklyRemaining: "\u041D\u0430 \u0442\u0438\u0436\u0434\u0435\u043D\u044C \u0437\u0430\u043B\u0438\u0448\u0438\u043B\u043E\u0441\u044F {percent}%",
+    codexWeeklyReset: "\u0421\u043A\u0438\u0434\u0430\u043D\u043D\u044F {time}",
     remoteControlUnavailable: "\u041A\u0435\u0440\u0443\u0432\u0430\u043D\u043D\u044F \u043F\u043B\u0430\u0433\u0456\u043D\u043E\u043C Remote \u0449\u0435 \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u0454\u0442\u044C\u0441\u044F. \u042F\u043A\u0449\u043E \u0432\u043E\u043D\u043E \u0437\u0430\u043B\u0438\u0448\u0430\u0454\u0442\u044C\u0441\u044F \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u043C, \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0456\u0442\u044C DSH.",
     identityCorrupted: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u0443 \u0456\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u0456\u0441\u0442\u044C Remote \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E. \u0429\u043E\u0431 \u0432\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u0440\u043E\u0431\u043E\u0442\u0443, \u0441\u043A\u0438\u043D\u044C\u0442\u0435 \u0456\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u0456\u0441\u0442\u044C \u0443 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445.",
     credentialsCorrupted: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u0456 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0456 \u0434\u0430\u043D\u0456 Remote \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E. \u0429\u043E\u0431 \u0432\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u0440\u043E\u0431\u043E\u0442\u0443, \u0432\u0438\u0439\u0434\u0456\u0442\u044C \u0430\u0431\u043E \u0441\u043A\u0438\u043D\u044C\u0442\u0435 \u0456\u0434\u0435\u043D\u0442\u0438\u0447\u043D\u0456\u0441\u0442\u044C \u0443 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445.",
@@ -7146,6 +7166,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function installStyle(clientModuleId2) {
     let style = pageDocument.createElement("style");
     return style.dataset.plugin = clientModuleId2, style.dataset.pluginCss = "dsh-remote", style.textContent = [
+      "[data-dsh-remote-duplicate-prompt-notice]{display:none!important}",
+      ".dshRemoteWeeklyQuota{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary)}",
       ".dshRemoteWebFooter{position:fixed;inset-inline:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);z-index:10;display:flex;align-items:center;justify-content:center;gap:3px;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);pointer-events:none}",
       ".dshRemoteWebFooter a{color:inherit;text-decoration:none;text-underline-offset:2px;pointer-events:auto;white-space:nowrap}",
       ".dshRemoteWebFooter a:is(:hover,:focus-visible){color:var(--dsw-alias-brand-primary,LinkText);text-decoration:underline}",
@@ -10487,6 +10509,183 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/codex-session-menu.ts
+  init_page_globals();
+  function installCodexSessionMenu(menus, status, control, t, onDeleted) {
+    return menus.register({
+      id: "ds-harness-remote.codex.delete-session",
+      target: "session",
+      order: 700,
+      resolve: ({ sessionId, displayTitle }) => {
+        let current = status.getSnapshot(), targetDeviceId = current?.connectedTargetDeviceId;
+        return !sessionId.startsWith("codex:") || current?.mode !== "remote" || current.backend !== "codex" || !targetDeviceId ? [] : [{
+          id: "delete-codex-session",
+          label: t("deleteCodexSession"),
+          failureLabel: t("deleteCodexSessionFailed"),
+          danger: !0,
+          separatorBefore: !0,
+          afterContent: !0,
+          run: async () => {
+            if (!page.confirm(t("deleteCodexSessionConfirm", { title: displayTitle }))) return;
+            await control("codex.session.delete", { sessionId, targetDeviceId });
+            let active = status.getSnapshot();
+            active?.backend === "codex" && active.connectedTargetDeviceId === targetDeviceId && onDeleted?.(sessionId);
+          }
+        }];
+      }
+    });
+  }
+
+  // packages/plugin/src/client/codex-empty-history.ts
+  init_page_globals();
+
+  // packages/plugin/src/client/codex-steering-echoes.ts
+  init_page_globals();
+  function reconcileCodexSteeringEchoes(session, entries, now = Date.now()) {
+    let observe = session.observeSubmissionMessage, echoes = session.getSnapshot?.().pendingSubmissions?.filter((echo) => echo.placement === "steering");
+    if (observe === void 0 || echoes === void 0 || echoes.length === 0) return;
+    let receipts = /* @__PURE__ */ new Map(), turns = [], turn;
+    for (let { event } of entries)
+      if (event.type === "turn/start" && event.time !== void 0) {
+        let previous = turns.at(-1);
+        previous !== void 0 && (previous.end = Math.min(previous.end, event.time)), turn = { start: event.time, end: now, messages: [] }, turns.push(turn);
+      } else if (event.type === "turn/end" && event.time !== void 0)
+        turn !== void 0 && turn.start < event.time && (turn.end = event.time), turn = void 0;
+      else if (event.type === "user/message") {
+        let message = event.data;
+        if (message?.source === void 0) continue;
+        message.source.kind === "user" && message.source.rpcId !== void 0 && receipts.set(message.source.rpcId, message), turn?.messages.push(message);
+      }
+    for (let echo of echoes) {
+      let receipt = receipts.get(echo.requestId);
+      if (receipt !== void 0) {
+        observe.call(session, receipt, !0);
+        continue;
+      }
+      if (now - echo.time < 12e4 || echo.text.length === 0 || echo.attachments.length !== 0 || echoes.some((other) => other !== echo && other.text === echo.text)) continue;
+      let matches = turns.filter((item) => echo.time >= item.start && echo.time <= item.end);
+      if (matches.length !== 1) continue;
+      let messages = matches[0].messages, candidates = messages.filter((message2) => message2.source?.kind === "user" && message2.content?.length === 1 && message2.content[0]?.type === "text" && message2.content[0].text === echo.text);
+      if (candidates.length !== 1 || candidates[0] === messages[0] || candidates[0].source.rpcId !== void 0) continue;
+      let message = candidates[0];
+      observe.call(session, { ...message, source: { ...message.source, rpcId: echo.requestId } }, !0);
+    }
+  }
+
+  // packages/plugin/src/client/codex-empty-history.ts
+  var conversationSelector = "[data-conversation-session]", transcriptSelector = '[data-chat-flow-kind="user"],[data-chat-flow-kind="steering"],[data-chat-flow-kind="assistant"]';
+  function installCodexEmptyHistoryRecovery(feed, sessions) {
+    let target, generation, timer, scheduledAt = 0, observed, unsubscribeSession, unsubscribeJournal, reopened = !1, pages = 0, loadingSince;
+    function schedule(delay = 300) {
+      let due = Date.now() + delay;
+      target === void 0 || timer !== void 0 && scheduledAt <= due || (clearTimeout(timer), scheduledAt = due, timer = setTimeout(() => {
+        timer = void 0, reconcile();
+      }, delay));
+    }
+    function resetBinding() {
+      unsubscribeSession?.(), unsubscribeSession = void 0, unsubscribeJournal?.(), unsubscribeJournal = void 0, observed = void 0, reopened = !1, pages = 0, loadingSince = void 0;
+    }
+    function reconcile() {
+      let id = currentDesktopSessionId(), binding = id?.startsWith("codex:") && sessions.retainInfo?.(id).getSnapshot().retainedBy.mainView ? sessions.binding?.(id) : void 0;
+      binding !== observed && (resetBinding(), observed = binding, unsubscribeSession = binding?.session.subscribe?.(() => schedule()), unsubscribeJournal = binding?.eventSource?.subscribe?.(() => schedule())), binding?.eventSource !== void 0 && reconcileCodexSteeringEchoes(
+        binding.session,
+        binding.eventSource.getSnapshot().entries
+      );
+      let view = Array.from(pageDocument.querySelectorAll(conversationSelector)).find((node) => node.getAttribute("data-conversation-session") === id && node.getClientRects().length > 0 && node.querySelector("[data-chat-flow]") !== null), state = binding?.session.getSnapshot?.();
+      if (binding === void 0 || state === void 0 || view === void 0 || state.blank === !0 || Array.from(view.querySelectorAll(transcriptSelector)).some((row) => row.getClientRects().length > 0)) return;
+      state.openState === "loading" ? loadingSince ??= Date.now() : loadingSince = void 0;
+      let loadingMs = loadingSince === void 0 ? 0 : Date.now() - loadingSince, hasStoredInput = binding.eventSource?.getSnapshot().entries.some((entry) => entry.event.type === "user/message");
+      (state.openState === "error" && (state.openError?.code === "gateway/internal" || state.openError?.code === "remote/disconnected") || state.openState === "open" && (hasStoredInput || state.historyLoadStatus === "error") || loadingMs >= 8e3) && !reopened && binding.session.resync !== void 0 ? (reopened = !0, binding.session.resync().catch(() => {
+      }).finally(() => schedule())) : state.openState === "open" && state.hasMore && state.historyLoadStatus === "idle" && pages < 3 && binding.session.loadOlder !== void 0 ? (pages++, binding.session.loadOlder().catch(() => {
+      }).finally(() => schedule())) : state.openState === "loading" && !reopened && schedule(Math.max(300, 8e3 - loadingMs));
+    }
+    let observer = new MutationObserver(() => schedule()), unsubscribeList = sessions.list.subscribe(() => schedule()), unsubscribeStatus = feed.subscribe((status) => {
+      if (status.controlUnavailable === !0) return;
+      let next = status.mode === "remote" && status.backend === "codex" && status.connected === !0 ? status.target?.deviceId : void 0;
+      generation === status.recoveryGeneration && next === target || (target = next, generation = status.recoveryGeneration, resetBinding(), clearTimeout(timer), timer = void 0, observer.disconnect(), target !== void 0 && (observer.observe(pageDocument.body, { childList: !0, subtree: !0, attributes: !0, attributeFilter: ["data-conversation-session"] }), schedule()));
+    });
+    return () => {
+      target = void 0, unsubscribeStatus(), unsubscribeList(), resetBinding(), clearTimeout(timer), observer.disconnect();
+    };
+  }
+
+  // packages/plugin/src/client/codex-workspace-follow.ts
+  init_page_globals();
+  function installCodexWorkspaceSync(feed, model) {
+    let lastApplied;
+    return feed.subscribe((status) => {
+      if (status.controlUnavailable === !0) return;
+      let host = status.mode === "remote" && status.backend === "codex" && status.connected === !0 ? status.target?.deviceId : void 0, baseline = status.codexWorkspaceBaseline;
+      if (host === void 0 || baseline === void 0) {
+        lastApplied = void 0;
+        return;
+      }
+      let key = JSON.stringify([host, status.recoveryGeneration, baseline]);
+      key !== lastApplied && (lastApplied = key, model.replaceBaseline(baseline));
+    });
+  }
+
+  // packages/plugin/src/client/codex-prompt-notice.ts
+  init_page_globals();
+  var nativeToast = '[role="alert"][style*="--dsh-toast-hold"]', duplicateNotice = "data-dsh-remote-duplicate-prompt-notice";
+  function installCodexPromptNoticeOnce(feed, sessions) {
+    let announcedErrors = /* @__PURE__ */ new WeakSet(), checkedToasts = /* @__PURE__ */ new WeakSet(), check = (alerts) => {
+      let sessionId = currentDesktopSessionId();
+      if (!sessionId?.startsWith("codex:") || !sessions.retainInfo?.(sessionId).getSnapshot().retainedBy.mainView) return;
+      let promptError = sessions.binding?.(sessionId)?.session.getSnapshot?.().promptError, error = promptError?.error;
+      if (promptError?.op !== "send" || error === void 0 || error.code !== "steer-unavailable" && error.code !== "session/steer-unavailable") return;
+      let message = `${error.message} (${error.code})`;
+      for (let alert of alerts)
+        checkedToasts.has(alert) || !alert.matches(nativeToast) || alert.textContent?.trim() !== message || (checkedToasts.add(alert), announcedErrors.has(error) ? alert.setAttribute(duplicateNotice, "") : announcedErrors.add(error));
+    }, observer = new MutationObserver((records) => check(records.flatMap((record2) => Array.from(record2.addedNodes).filter((node) => node instanceof Element)))), observing = !1, unsubscribe = feed.subscribe((status) => {
+      if (status.controlUnavailable === !0) return;
+      let active = status.mode === "remote" && status.backend === "codex" && status.connected === !0;
+      active !== observing && (observing = active, active ? (observer.observe(pageDocument.body, { childList: !0 }), check(Array.from(pageDocument.body.querySelectorAll(`:scope > ${nativeToast}`)))) : observer.disconnect());
+    });
+    return () => {
+      unsubscribe(), observer.disconnect(), pageDocument.body.querySelectorAll(`[${duplicateNotice}]`).forEach((alert) => alert.removeAttribute(duplicateNotice));
+    };
+  }
+
+  // packages/plugin/src/client/codex-weekly-quota.ts
+  init_page_globals();
+  function createCodexWeeklyQuotaPill(React) {
+    return function(props) {
+      let { statusFeed, readQuota, locale, t } = props, status = React.useSyncExternalStore(statusFeed.subscribe, statusFeed.getSnapshot, statusFeed.getSnapshot), targetId = status?.connected === !0 && status.mode === "remote" && status.backend === "codex" ? status.target?.deviceId : void 0, generation = status?.recoveryGeneration, [snapshot, setSnapshot] = React.useState(void 0);
+      if (React.useEffect(() => {
+        if (setSnapshot(void 0), targetId === void 0) return;
+        let disposed = !1, timer, refresh = async () => {
+          try {
+            let quota = await readQuota(targetId);
+            disposed || setSnapshot(quota === null ? void 0 : { targetId, quota });
+          } catch {
+            disposed || setSnapshot((previous) => {
+              let reset2 = previous?.quota.resetsAt;
+              return typeof reset2 == "number" && reset2 * 1e3 <= Date.now() ? void 0 : previous;
+            });
+          } finally {
+            disposed || (timer = setTimeout(() => {
+              refresh();
+            }, 3e5));
+          }
+        };
+        return refresh(), () => {
+          disposed = !0, clearTimeout(timer);
+        };
+      }, [targetId, generation, readQuota]), snapshot === void 0 || snapshot.targetId !== targetId) return null;
+      let { usedPercent, resetsAt } = snapshot.quota, remaining = t("codexWeeklyRemaining", { percent: 100 - usedPercent }), reset = resetsAt === null ? void 0 : new Date(resetsAt * 1e3), date = { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, resetLabel = reset === void 0 ? void 0 : t("codexWeeklyReset", {
+        time: new Intl.DateTimeFormat(locale(), date).format(reset)
+      }), title = reset === void 0 ? remaining : `${remaining} \xB7 ${t("codexWeeklyReset", {
+        time: new Intl.DateTimeFormat(locale(), { ...date, year: "numeric", timeZoneName: "shortOffset" }).format(reset)
+      })}`;
+      return React.createElement(
+        "span",
+        { className: "dshRemoteWeeklyQuota", title, "aria-label": title },
+        resetLabel === void 0 ? remaining : `${remaining} \xB7 ${resetLabel}`
+      );
+    };
+  }
+
   // packages/plugin/src/client/message-file-preview.ts
   init_page_globals();
 
@@ -10599,6 +10798,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function subscribeRemoteRecovery(feed, reconnect) {
     let previous;
     return feed.subscribe((status) => {
+      if (status.controlUnavailable === !0) return;
       let recovered = status.mode === "remote" && status.connected === !0 && previous?.mode === "remote" && previous.target?.deviceId === status.target?.deviceId && status.recoveryGeneration !== void 0 && status.recoveryGeneration !== previous.recoveryGeneration;
       previous = status, recovered && reconnect();
     });
@@ -10656,7 +10856,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }
         }, label);
       }
-      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = [
+      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), CodexWeeklyQuotaPill = createCodexWeeklyQuotaPill(React), inject = [
         "connection",
         "slots",
         "locale",
@@ -10899,38 +11099,49 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             console.warn("ds-harness-remote: status event stream unavailable, polling status instead:", reason);
           }
         });
-        ctx.inject(["fileUpload"], (uploadContext) => {
+        if (ctx.inject(["fileUpload"], (uploadContext) => {
           let service = uploadContext.get("fileUpload");
           service === void 0 || isHostcTunnel || typeof originalPluginFetch != "function" || uploadContext.effect(
             () => installRemoteUploadCarrier(service, statusFeed, originalPluginFetch.bind(page), pageDocument.baseURI, t),
             "ds-harness-remote: attachment upload carrier"
           );
-        }), ctx.effect(() => () => statusFeed.close(), "ds-harness-remote: status stream"), ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), "ds-harness-remote: carrier recovery"), isHostcTunnel || ctx.inject(["contextMenus"], (menuContext) => {
+        }), ctx.effect(() => () => statusFeed.close(), "ds-harness-remote: status stream"), ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), "ds-harness-remote: carrier recovery"), !isHostcTunnel) {
+          let model = ctx.workspaces.list;
+          typeof model.replaceBaseline == "function" && ctx.effect(() => installCodexWorkspaceSync(statusFeed, model), "ds-harness-remote: Codex workspace updates");
+        }
+        isHostcTunnel || ctx.effect(() => installCodexPromptNoticeOnce(statusFeed, ctx.sessions), "ds-harness-remote: Codex prompt notices"), isHostcTunnel || ctx.inject(["contextMenus"], (menuContext) => {
           let menus = menuContext.get("contextMenus");
-          typeof menus?.register == "function" && menuContext.effect(() => installWorkspaceDownload(menus, statusFeed, control, t), "ds-harness-remote: stream original files");
+          typeof menus?.register == "function" && (menuContext.effect(() => installWorkspaceDownload(menus, statusFeed, control, t), "ds-harness-remote: stream original files"), menuContext.effect(() => installCodexSessionMenu(menus, statusFeed, control, t, (sessionId) => {
+            if (!(ctx.sessions.retainInfo?.(sessionId).getSnapshot().retainedBy.mainView ?? 0)) return;
+            let navigation = menuContext.get("uiWorkspace"), replacement = ctx.sessions.list.getSnapshot().ids.find((id) => id !== sessionId && id.startsWith("codex:"));
+            replacement !== void 0 ? navigation?.openSession(replacement) : navigation?.startSession?.();
+          }), "ds-harness-remote: Codex session menu"));
         }), ctx.inject(["uiConversation", "sidebarRight"], (previewContext) => {
           let conversation = previewContext.get("uiConversation"), sidebar = previewContext.get("sidebarRight");
           typeof conversation?.binding != "function" || typeof sidebar?.openResource != "function" || previewContext.effect(() => installMessageFilePreview(statusFeed, conversation, sidebar), "ds-harness-remote: message file preview");
         }), ctx.effect(() => {
-          let disposed = !1, unsubscribeWorkspaces, unsubscribeSessions, selection, opening = !1, reconcile = () => {
+          let disposed = !1, unsubscribeWorkspaces, unsubscribeSessions, selection, restoringSession = !1, opening = !1, reconcile = () => {
             if (disposed || opening || selection === void 0) return;
             let pending = selection, workspaceSnapshot = ctx.workspaces.list.getSnapshot();
             if (!workspacesReady(workspaceSnapshot) || !workspaceSnapshot.items.some((workspace) => workspace.workspaceId === pending.workspaceId)) return;
             let sessionSnapshot = ctx.sessions.list.getSnapshot();
-            if (pending.sessionId !== void 0 && sessionSnapshot.phase !== "ready" && !sessionSnapshot.ids.includes(pending.sessionId)) return;
-            opening = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
-            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending;
-            (pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
-              disposed || (await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation), !disposed && (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
+            if (pending.sessionId !== void 0 && !sessionSnapshot.ids.includes(pending.sessionId) && (restoringSession || sessionSnapshot.phase !== "ready")) return;
+            opening = !0, selection = void 0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
+            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending, listed = pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId), alreadyOpen = restoringSession && listed && !!ctx.sessions.retainInfo?.(pending.sessionId).getSnapshot().retainedBy.mainView;
+            (listed ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
+              disposed || (alreadyOpen || await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation), !disposed && (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
               })));
             }).catch(() => {
               disposed || (notification ? (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), page.alert(t("taskNotifyOpenFailed"))) : console.warn("remote workspace selection failed"));
+            }).finally(() => {
+              opening = !1, reconcile();
             });
-          }, statusHandled = !1, unsubscribeStatus = statusFeed.subscribe((status) => {
-            if (disposed || statusHandled || status.controlUnavailable === !0) return;
-            statusHandled = !0;
-            let pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
-            status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
+          }, statusHandled = !1, recoveryGeneration, unsubscribeStatus = statusFeed.subscribe((status) => {
+            if (disposed || status.controlUnavailable === !0) return;
+            let recovered = statusHandled && status.connected === !0 && status.mode === "remote" && status.recoveryGeneration !== void 0 && status.recoveryGeneration !== recoveryGeneration;
+            if (statusHandled && !recovered) return;
+            let pending = statusHandled ? status.workspaceSelection : mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
+            statusHandled = !0, recoveryGeneration = status.recoveryGeneration, !(status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId) && (selection = pending, restoringSession = recovered, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
           });
           return () => {
             disposed = !0, unsubscribeStatus(), unsubscribeWorkspaces?.(), unsubscribeSessions?.();
@@ -10967,15 +11178,29 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               isHostcTunnel
             });
           }, "ds-harness-remote: host mention source");
-        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel || ctx.effect(() => installTaskNotifications({
-          statusFeed,
-          control,
-          sessions: ctx.sessions,
-          workspaces: ctx.workspaces,
-          uiWorkspace: () => ctx.get("uiWorkspace"),
-          preference: taskNotifications,
-          t
-        }), "ds-harness-remote: task notifications"), isHostcTunnel) {
+        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installHeaderOverlayClearance(), "ds-harness-remote: titlebar overlay clearance"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), !isHostcTunnel) {
+          ctx.effect(() => installCodexEmptyHistoryRecovery(statusFeed, ctx.sessions), "ds-harness-remote: Codex history recovery");
+          let readQuota = async (targetDeviceId) => (await control(
+            "codex.weeklyQuota",
+            { targetDeviceId }
+          )).weeklyQuota ?? null, locale = () => ctx.locale.getLocale().active;
+          ctx.slots.inject("conversation.composer.dock", () => ctx.slots.register({
+            name: "conversation.composer.dock",
+            id: "ds-harness-remote-codex-weekly-quota",
+            order: 0.5,
+            locale: localeNamespace,
+            inject: () => ({ statusFeed, readQuota, locale })
+          }, CodexWeeklyQuotaPill)), ctx.effect(() => installTaskNotifications({
+            statusFeed,
+            control,
+            sessions: ctx.sessions,
+            workspaces: ctx.workspaces,
+            uiWorkspace: () => ctx.get("uiWorkspace"),
+            preference: taskNotifications,
+            t
+          }), "ds-harness-remote: task notifications");
+        }
+        if (isHostcTunnel) {
           let WebFooter2 = function() {
             let [dismissed, setDismissed] = React.useState(() => {
               try {

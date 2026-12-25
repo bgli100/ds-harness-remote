@@ -5,6 +5,7 @@ import type { StatusFeed } from './status-stream.js'
 export function subscribeRemoteRecovery(feed: StatusFeed<RemoteStatus>, reconnect: () => void): () => void {
   let previous: RemoteStatus | undefined
   return feed.subscribe(status => {
+    if (status.controlUnavailable === true) return
     const recovered = status.mode === 'remote' && status.connected === true
       && previous?.mode === 'remote' && previous.target?.deviceId === status.target?.deviceId
       && status.recoveryGeneration !== undefined

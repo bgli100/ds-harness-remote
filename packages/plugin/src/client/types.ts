@@ -31,6 +31,7 @@ export interface RemoteStatus {
   connected?: boolean
   binaryWorkspaceDownload?: boolean
   recoveryGeneration?: number
+  codexWorkspaceBaseline?: ReturnType<typeof import('../codex/virtual-catalog.js').nativeWorkspaceBaseline>
   clientAuthRequired?: boolean
   connectedTargetDeviceId?: string
   transport?: 'LAN' | 'P2P' | 'TURN' | 'Relay' | 'Disconnected'
@@ -212,6 +213,26 @@ export interface SessionsClientServiceLike {
   refresh?(): Promise<void>
   open?(sessionId: string): void
   retain?(target: string, options: { source: string }): { sessionId: string; ready?: Promise<unknown>; release(): void }
+  retainInfo?(target: string): { getSnapshot(): { retainedBy: { mainView?: number } } }
+  binding?(target: string): {
+    eventSource?: {
+      getSnapshot(): { entries: readonly { event: { type: string; time?: number; data?: unknown } }[] }
+      subscribe?(listener: () => void): () => void
+    }
+    session: {
+      getSnapshot?(): {
+        promptError?: { op: string; error: { code: string; message: string } } | null
+        openState?: string
+        openError?: { code: string } | null
+        hasMore?: boolean
+        blank?: boolean
+        historyLoadStatus?: string
+      }
+      subscribe?(listener: () => void): () => void
+      loadOlder?(): Promise<void>
+      resync?(): Promise<void>
+    }
+  } | undefined
 }
 
 export interface UiWorkspaceClientServiceLike {

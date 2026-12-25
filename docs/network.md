@@ -150,6 +150,12 @@ Host 使用 werift 时，会自动收集并发布通过网卡过滤的全局单�
 
 当直接 candidate pair 无法连通时，WebRTC 可以使用 Server 下发的短期 TURN credential。TURN 只转发 WebRTC 数据包；其上仍有 DataChannel 的 DTLS 和 DSH Remote 的 Noise E2EE。TURN 服务无法读取 Harness 业务明文。
 
+桌面端和 Host 可在各自插件的 Node bundle 同目录部署仅本机账号可读的 `private-turn.json`。
+从[配置模板](../packages/plugin/examples/private-turn.example.json)复制后，分别填写对端
+`peerDeviceId`、内网 TCP TURN `url`、`username` 和 `credential`。配置命中的桌面端使用指定私有 TURN
+传输数据。断线后的首次重拨等待 0–1 秒，后续失败按正常退避窗口重试同一条线路。账号授权和信令继续使用配对 Server。私有线路使用现有的
+`preferredTransports: ['relay', 'turn']` 顺序，Host 仅为配置中的对端使用私有 TURN。
+
 ### Relay
 
 Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphertext。双方先使用绑定
@@ -219,6 +225,8 @@ Host 的 Control WebSocket 使用配置上限窗口内的 full jitter 重连（�
 5. 由官方 Harness UI 重开 stream 并重新读取 history baseline。
 
 Desktop Harness Remote 使用现有 `reconnect` 配置自动重建断开的连接：默认在最大延迟窗口内 full jitter，每次重新校验 membership、固定的 Host key、选路和 Noise 握手。恢复后通知官方 Connection 重开原生订阅，不刷新页面或重发 Prompt、审批、终端输入。退出 Remote、注销、切换 Host 或停止插件会取消等待和在途连接；身份/权限异常、加密校验失败及 `CONNECTION_REPLACED`（WebSocket 4003）停止自动恢复。`reconnect: false` 同时禁用此自动恢复。
+
+Desktop 在已认证的数据通道上定期探测 Host。连续两次探测超时会关闭该通道并触发正常重连。恢复 Codex 工作区期间，临时网络故障会继续退避重试，工作区不存在则结束恢复。
 
 移动端保留已选设备和会话，按当前代次恢复。手动断开、切换设备、需要重新认证或明确拒绝重试都会阻止旧连接自动恢复。
 

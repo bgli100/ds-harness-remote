@@ -31,7 +31,7 @@ describe('turnEndReason', () => {
   })
 
   it('maps interrupted statuses without inventing an error payload', () => {
-    expect(turnEndReason({ status: 'interrupted' })).toEqual({ kind: 'interrupted' })
+    expect(turnEndReason({ status: 'interrupted' })).toEqual({ kind: 'aborted', reason: { kind: 'legacy' } })
     expect(turnEndReason({ status: 'completed' })).toEqual({ kind: 'completed' })
   })
 

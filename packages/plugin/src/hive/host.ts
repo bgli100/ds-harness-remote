@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { parseCodexTokenUsage, projectCodexModel } from '@ds-harness-remote/client-core'
 import type { AgentAcpFrameData, AgentAcpStreamClosedData, CodexAppFrameData, CodexAppStreamClosedData } from '@ds-harness-remote/protocol'
 import type { AcpPeerBridge } from '../acp/peer-bridge.js'
 import { acpBackendLabel } from '../acp/virtual-catalog.js'
@@ -7,8 +8,16 @@ import { extractText, piPromptOutcome } from '../acp/virtual-contract.js'
 import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import type { SafeLogger } from '../logging.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
+import { codexReasoningEffort, codexThreadGoal } from '../codex/method-policy.js'
+import { loadModelDirectory, type CodexModelDirectory } from '../codex/virtual-catalog.js'
 import { codexThreadPages } from '../codex/thread-pages.js'
+import { formatCodexWeeklyQuota } from '../codex/weekly-quota.js'
 import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
+import { isCodexNativeHistoryPage, isToolItemType, itemEvents } from '../codex/virtual-history.js'
+import { goCodexEvent, maxGoImageBytes } from './codex-events.js'
+import { imageDimensions, promptDigest } from '../codex/codex-image-codec.js'
+import { goFileChunkBytes, GoFileUploads } from './codex-upload.js'
+import { codexPromptInput } from '../codex/virtual-contract.js'
 import { goAcpHistory, goCodexHistory } from './history.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import { createDsh, dshWorkspaces, DshSession, type DshCarrier } from './dsh.js'
@@ -18,10 +27,22 @@ import { GuestRooms, guestWorkspace, type VisitingSeat } from './guest.js'
 import type { HiveChange } from './settings.js'
 
 const maxDirectSessions = 8
+const maxGoCodexHistoryPages = 5
 const hiveKey = z.string().min(1).max(256)
 // ACP native ids can occupy all 256 characters before Go adds the backend.
 const hiveSessionKey = z.union([hiveKey, z.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)])
 const hiveFolder = z.string().min(1).max(4096)
+const goImageEncodedLimit = Math.ceil(maxGoImageBytes / 3) * 4
+const goLiveImageCacheLimit = 8 * goImageEncodedLimit
+const goImageMediaTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
+const goInput = z.object({
+  text: z.string().max(64 * 1024),
+  clientMessageId: hiveKey,
+  images: z.array(z.object({
+    mediaType: z.enum(goImageMediaTypes), base64: z.string().min(1).max(goImageEncodedLimit),
+    name: z.string().max(512).optional(),
+  }).strict()).max(4).optional(),
+}).strict().refine(value => value.text.length > 0 || !!value.images?.length)
 const lang = z.string().max(32).optional()
 // Go echoes the option id from permission.request. Older clients send only
 // the kind. Never pass a client-supplied option id to an ACP process.
@@ -43,16 +64,26 @@ const hiveRequest = z.discriminatedUnion('op', [
     z.object({ kind: z.literal('resume'), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict(),
   ]) }).strict(),
   z.object({ op: z.literal('mode'), key: hiveSessionKey, mode: directMode }).strict(),
+  z.object({ op: z.literal('model'), key: hiveSessionKey, model: z.string().min(1).max(128) }).strict(),
+  z.object({ op: z.literal('effort'), key: hiveSessionKey, effort: codexReasoningEffort.nullable() }).strict(),
+  z.object({ op: z.literal('context'), key: hiveSessionKey, detail: z.literal('full').optional() }).strict(),
+  z.object({ op: z.literal('account'), key: hiveSessionKey }).strict(),
   z.object({ op: z.literal('attach'), key: hiveSessionKey, feed: z.literal(true) }).strict(),
   z.object({ op: z.literal('close'), key: hiveSessionKey }).strict(),
-  z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.literal('turn').optional(),
-    input: z.object({ text: z.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict() }).strict(),
+  z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.enum(['turn', 'steer', 'followup']).optional(),
+    input: goInput }).strict(),
+  z.object({ op: z.literal('put-file'), key: hiveSessionKey, name: z.string().min(1).max(255),
+    data: z.string().max(Math.ceil(goFileChunkBytes / 3) * 4), upload: z.string().uuid().optional(),
+    more: z.literal(true).optional() }).strict(),
   z.object({ op: z.literal('cancel'), key: hiveSessionKey, target: z.object({ instanceId: hiveKey, turnToken: z.number().int() }).strict().optional() }).strict(),
   z.object({ op: z.literal('ask-answer'), key: hiveSessionKey, ask: hiveKey, option: z.enum(['allow-once', 'reject']),
     text: z.string().max(1024).optional() }).strict(),
   z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
+const hiveImage = z.object({ args: z.object({ request: z.object({
+  key: hiveSessionKey, id: hiveKey,
+}).strict() }).strict() }).strict()
 const hiveSubscription = z.object({
   args: z.object({
     request: z.object({
@@ -105,7 +136,13 @@ function goCodexUpdatedAt(value: unknown): number | undefined {
   return Math.trunc(value < 1e11 ? value * 1000 : value)
 }
 
+function goCodexTitle(thread: JsonRecord): string | undefined {
+  const title = string(thread.name)?.trim() || string(thread.preview)?.trim()
+  return title ? title.slice(0, 256) : undefined
+}
+
 class ModeUnavailable extends Error {}
+class ModeBusy extends Error {}
 class RoomLimit extends Error {}
 class NotLive extends Error {}
 
@@ -119,8 +156,17 @@ class Session {
     options: { id: string; kind: string; label: string }[]
   }>()
   readonly submitted = new Set<string>()
+  readonly pendingUserPrompts = new Map<string, string>()
+  readonly seenUserItems = new Set<string>()
+  readonly queued = new Map<string, z.infer<typeof goInput>>()
+  readonly liveImages = new Map<string, string>()
+  private liveImageBytes = 0
+  readonly toolCalls = new Set<string>()
+  context?: { used: number; max: number }
+  tokenUsage?: Record<string, number>
   readonly feed: string
   nativeMode?: DirectMode
+  lastConfirmedMode?: DirectMode
   syntheticBypass = false
   bypassGeneration = 0
   settling?: Promise<void>
@@ -131,7 +177,15 @@ class Session {
   readonly eligible = new Set<string>()
   readonly consumed = new Map<string, string | null>()
   options: ModeOption[] = []
+  models?: CodexModelDirectory['models']
+  title?: string
+  needsResume = false
+  currentModel?: string
+  currentEffort?: string
+  selectedModel?: string
+  selectedEffort?: string | null
   modeChange: 'idle' | 'pending' | 'unconfirmed' = 'idle'
+  deferredMode?: DirectMode
   native?: DshSession
   room?: Room
   visitor?: VisitingSeat
@@ -147,7 +201,7 @@ class Session {
     // live incarnation distinct for feed subscriptions and cancellation.
     this.key = hiveSessionKey.parse(agent.id + '/' + sessionId)
     this.instanceId = agent.id === 'dsh' ? this.key : agent.id + '/' + hiveId()
-    this.feed = feeds.id + '/s/' + this.instanceId
+    this.feed = feeds.id + '/s/' + (agent.id === 'codex' ? randomUUID() : this.instanceId)
   }
 
   get canBypass() {
@@ -169,19 +223,98 @@ class Session {
     })
   }
 
+  get model() { return this.selectedModel ?? this.currentModel }
+
+  get reasoning() {
+    const reasoning = this.models?.get(this.model ?? '')?.reasoning
+    const levels = reasoning?.efforts
+      .filter(({ id }) => codexReasoningEffort.safeParse(id).success)
+      .map(({ id, name, description }) => ({ id, label: name, description })) ?? []
+    const current = (this.selectedEffort === undefined ? this.currentEffort : this.selectedEffort) ?? null
+    const defaultEffort = levels.find(({ id }) => id === reasoning?.defaultEffort)?.id
+    return { current: levels.some(({ id }) => id === current) ? current : null, levels, defaultEffort }
+  }
+
   view() {
     const options = this.modeOptions
+    const { current, levels } = this.reasoning
+    const mode = this.mode
     return { key: this.key, sessionId: this.sessionId, backendId: this.agent.id, cwd: this.cwd, feed: this.feed,
-      instanceId: this.instanceId, status: this.busy ? 'running' : 'idle',
+      instanceId: this.instanceId, title: this.title, model: this.model, status: this.busy ? 'running' : 'idle',
       activeTurn: this.busy ? { turnToken: this.turn } : null,
-      capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {} }
+      capabilities: {
+        ...(this.agent.id === 'codex' ? { permissions: true, account: true, context: true,
+          images: { mediaTypes: goImageMediaTypes, maxImageBytes: maxGoImageBytes, maxMessageImageBytes: maxGoImageBytes,
+            maxImagesPerMessage: 4, maxImageDimension: 2048, maxImagePixels: 2048 ** 2 } } : {}),
+        ...(options.length ? { modes: { current: mode ?? this.lastConfirmedMode, options,
+          ...(mode === undefined && this.lastConfirmedMode !== undefined ? { lastConfirmed: this.lastConfirmedMode } : {}),
+        }, syntheticBypass: this.syntheticBypass } : {}),
+        ...(this.models ? { models: { current: this.model,
+          options: Array.from(this.models.values(), ({ id, name, description }) => ({ id, label: name, description })) } } : {}),
+        ...(levels.length ? { effort: { current, levels } } : {}),
+      } }
   }
 
   emit(type: string, body: JsonRecord = {}) {
     this.feeds.append(this.feed, { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body })
   }
 
+  userMessage({ clientMessageId: id, text, images = [] }: z.infer<typeof goInput>) {
+    const references = images.map(({ mediaType, base64, name }) => {
+      const id = 'go-image:' + randomUUID()
+      this.rememberImage(id, base64)
+      return { id, mediaType, name, ...imageDimensions(mediaType, base64) }
+    })
+    this.emit('user.message', { id, anchor: id, text, source: 'user', blocks: [],
+      ...(references.length ? { images: references } : {}) })
+  }
+
+  private rememberImage(id: string, base64: string) {
+    if (base64.length > goImageEncodedLimit || this.liveImages.has(id)) return
+    this.liveImages.set(id, base64)
+    this.liveImageBytes += base64.length
+    // The feed keeps small references. Serve freshly submitted bytes before
+    // Codex history can supply the attachment, within a per-session budget.
+    for (const [id, base64] of this.liveImages) {
+      if (this.liveImageBytes <= goLiveImageCacheLimit) break
+      this.liveImages.delete(id)
+      this.liveImageBytes -= base64.length
+    }
+  }
+
+  private nativeUserMessage(item: JsonRecord) {
+    const id = string(item.id)
+    if (!id || this.room || this.visitor || this.seenUserItems.has(id)) return
+    if (this.seenUserItems.size >= 1024) this.seenUserItems.delete(this.seenUserItems.values().next().value!)
+    this.seenUserItems.add(id)
+    if (this.pendingUserPrompts.size) {
+      const digest = promptDigest(item.content ?? item.input ?? item.text)
+      for (const [requestId, pending] of this.pendingUserPrompts) {
+        if (pending !== digest) continue
+        this.pendingUserPrompts.delete(requestId)
+        return
+      }
+    }
+    const [event] = itemEvents(item, this.turn, 1, undefined, undefined, 'codex:' + this.sessionId)
+    const projected = event && goCodexEvent(event)
+    if (!projected) return
+    for (const block of array(record(event.data).content).map(record)) {
+      const attachmentId = string(record(block.attachment).attachmentId)
+      const data = string(block.data)
+      if (attachmentId && data) this.rememberImage(attachmentId, data)
+    }
+    const { type, ...body } = projected
+    this.emit(String(type), body)
+  }
+
   state() { this.feeds.append(this.feed, { type: 'host.state', ...this.view() }, 'state') }
+
+  queueState(claimed: string[] = [], dropped: string[] = []) {
+    this.emit('pending.changed', {
+      items: Array.from(this.queued.values(), ({ clientMessageId: id, text }) => ({ id, text, placement: 'followup' })),
+      claimed, dropped,
+    })
+  }
 
   finish(kind: string) {
     this.room?.ended(this, kind === 'completed')
@@ -192,6 +325,12 @@ class Session {
     for (const requestId of this.approvals.keys()) this.emit('permission.settled', { requestId, outcome: 'cancelled' })
     this.approvals.clear()
     this.eligible.clear()
+    this.toolCalls.clear()
+    this.pendingUserPrompts.clear()
+    if (kind !== 'completed' && this.queued.size) {
+      this.queueState([], [...this.queued.keys()])
+      this.queued.clear()
+    }
     this.emit('turn.end', { reason: { kind } })
     this.state()
   }
@@ -242,12 +381,12 @@ class Session {
       callId, title: description, description, options } })
   }
 
-  private delta(attemptId: string, text: string) {
+  private delta(attemptId: string, text: string, kind = 'text') {
     if (this.attempt !== attemptId) {
       this.attempt = attemptId
       this.emit('assistant.attempt.start', { attemptId, step: 1 })
     }
-    this.emit('assistant.delta', { attemptId, index: 0, delta: { kind: 'text', text } })
+    this.emit('assistant.delta', { attemptId, index: 0, delta: { kind, text } })
   }
 
   message(attemptId: string, text: string) {
@@ -256,12 +395,27 @@ class Session {
     this.emit('assistant.message', { canonical: true, attemptId, anchor: attemptId, blocks: [{ type: 'text', text }] })
   }
 
+  goal(value: unknown) {
+    const goal = codexThreadGoal.safeParse(value)
+    if (!goal.success) return
+    const { objective, status: phase, tokenBudget, tokensUsed, timeUsedSeconds } = goal.data
+    this.emit('goal.change', { goal: { objective, phase, budget: { tokenBudget, tokensUsed, timeUsedSeconds } } })
+  }
+
   frame(method: string, params: JsonRecord) {
     const turn = record(params.turn)
     const turnId = string(params.turnId) ?? string(turn.id)
     if (turnId && this.turnId && turnId !== this.turnId) return
-    if (method === 'thread/settings/updated') {
+    if (method === 'thread/name/updated') {
+      this.title = goCodexTitle({ name: params.threadName ?? params.name, preview: this.title })
+      this.emit('session.title', { title: this.title })
+      this.state()
+    } else if (method === 'thread/settings/updated') {
       this.nativeMode = confirmedCodexMode(params)
+      this.lastConfirmedMode = undefined
+      const effective = projectCodexModel(params)
+      this.currentModel = effective.model ?? this.currentModel
+      this.currentEffort = effective.reasoningEffort ?? this.currentEffort
       this.state()
     } else if (method === 'turn/started') {
       if (!this.busy) {
@@ -271,18 +425,78 @@ class Session {
         this.state()
       }
       this.turnId = turnId
+      const effective = projectCodexModel(turn)
+      this.currentModel = effective.model ?? this.currentModel
+      this.currentEffort = effective.reasoningEffort ?? this.currentEffort
     } else if (method.endsWith('/requestApproval') && typeof params.requestHandle === 'string') {
       this.permission(params.requestHandle, params.command ?? params.path ?? params.reason, params.itemId, method)
     } else if (method === 'serverRequest/resolved' && typeof params.requestHandle === 'string') {
       if (this.approvals.delete(params.requestHandle)) this.emit('permission.settled', { requestId: params.requestHandle, outcome: 'cancelled' })
     } else if (method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
       this.delta(string(params.itemId) ?? String(this.turn), params.delta)
-    } else if (method === 'item/completed') {
-      const item = record(params.item)
-      if (item.type === 'agentMessage' && typeof item.text === 'string') {
-        this.message(string(item.id) ?? this.attempt ?? String(this.turn), item.text)
+    } else if (method === 'item/reasoning/summaryTextDelta' || method === 'item/plan/delta') {
+      const id = string(params.itemId)
+      const delta = string(params.delta)
+      if (id && delta) this.delta(id, delta, method === 'item/plan/delta' ? 'text' : 'reasoning')
+    } else if (method === 'turn/plan/updated') {
+      const items = array(params.plan).map(record).flatMap(item => {
+        const content = string(item.step)
+        if (!content) return []
+        const status = item.status === 'inProgress' ? 'in_progress'
+          : item.status === 'completed' ? 'completed' : 'pending'
+        return [{ content, status }]
+      })
+      this.emit('todo.write', { items })
+    } else if (method === 'thread/tokenUsage/updated') {
+      const usage = parseCodexTokenUsage(params)
+      if (!usage) return
+      if (usage.contextPressure) {
+        this.context = { used: usage.contextPressure.used, max: usage.contextPressure.size }
+        this.emit('context.usage', this.context)
       }
+      const nativeUsage = record(params.tokenUsage ?? params.token_usage)
+      const previous = this.tokenUsage
+      const last = !previous ? parseCodexTokenUsage({
+        tokenUsage: { total: nativeUsage.last ?? nativeUsage.last_token_usage },
+      })?.tokenUsage : undefined
+      const delta = (name: string) => previous ? Math.max(0, (usage.tokenUsage[name] ?? 0) - (previous[name] ?? 0)) : last?.[name] ?? 0
+      const tokens = { input: delta('uncachedInputTokens'), output: delta('outputTokens'),
+        cacheRead: delta('cacheReadTokens'), cacheWrite: delta('cacheWriteTokens') }
+      this.tokenUsage = usage.tokenUsage
+      if (this.busy && Object.values(tokens).some(count => count > 0)) this.emit('usage', { usage: tokens, model: this.model })
+    } else if (method === 'item/commandExecution/outputDelta' || method === 'item/fileChange/outputDelta'
+      || method === 'item/mcpToolCall/progress') {
+      const callId = string(params.itemId)
+      const text = string(params.delta) ?? string(params.message)
+      if (callId && text) this.emit('tool.output', { callId, text: text.slice(-8192) })
+    } else if (method === 'item/started' || method === 'item/completed') {
+      const item = record(params.item)
+      const type = string(item.type)
+      const id = string(item.id)
+      if (type === 'userMessage' && method === 'item/completed') {
+        this.nativeUserMessage(item)
+      } else if (type === 'agentMessage' && method === 'item/completed' && typeof item.text === 'string' && (this.room || this.visitor)) {
+        this.message(id ?? this.attempt ?? String(this.turn), item.text)
+      } else if (type === 'agentMessage' || type === 'reasoning' || type === 'plan' || isToolItemType(type)) {
+        const safeItem = type === 'reasoning' ? { type, id, summary: item.summary } : item
+        for (const event of itemEvents(safeItem, this.turn, 1, undefined,
+          this.model ? { provider: 'codex', model: this.model } : undefined, 'codex:' + this.sessionId)) {
+          const projected = goCodexEvent(event)
+          if (!projected) continue
+          if (projected.type === 'tool.call' && id) {
+            if (this.toolCalls.has(id)) continue
+            this.toolCalls.add(id)
+          } else if (method === 'item/started') continue
+          const { type: eventType, ...body } = projected
+          this.emit(String(eventType), body)
+        }
+      }
+    } else if (method === 'thread/goal/cleared') {
+      this.emit('goal.change', { operation: 'clear' })
+    } else if (method === 'thread/goal/updated') {
+      this.goal(params.goal)
     } else if (method === 'turn/completed' && this.busy) {
+      for (const item of array(turn.items).map(record)) if (item.type === 'userMessage') this.nativeUserMessage(item)
       this.finish(turn.status === 'completed' ? 'completed' : turn.status === 'interrupted' ? 'cancelled' : 'failed')
     }
   }
@@ -298,6 +512,7 @@ export class HiveHost {
   private readonly sessions = new Map<string, Session>()
   private readonly streams = new Map<string, Session>()
   private readonly lifetime = new AbortController()
+  private readonly files = new GoFileUploads()
   private opening = false
   private closed = false
   constructor(
@@ -307,6 +522,8 @@ export class HiveHost {
     private readonly backends: () => string[] = () => [],
     private readonly dsh?: DshCarrier,
     private readonly codexRoots: () => Promise<string[]> = async () => [],
+    private readonly uploadCodexFile?: (threadId: string, name: string, bytes: Uint8Array,
+      signal: AbortSignal, assertCurrent: () => void) => Promise<{ path: string }>,
   ) {
     this.feeds = new HiveFeeds(
       (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
@@ -451,6 +668,23 @@ export class HiveHost {
     this.feeds.append(this.feeds.id + '/hive', { here: { ...here, sessions } }, 'here', { here: { ...here, sessions: [] } })
   }
 
+  async image(payload: unknown) {
+    const { key, id } = hiveImage.parse(payload).args.request
+    const session = this.sessions.get(key)
+    if (this.closed || session?.agent.id !== 'codex' || session.room || session.visitor) {
+      throw new Error('image-unavailable')
+    }
+    const liveImage = session.liveImages.get(id)
+    if (liveImage !== undefined) return { base64: liveImage }
+    const image = record(await this.peer.call({ method: 'dsh/sessionAttachment',
+      params: { threadId: session.sessionId, attachmentId: id } }))
+    const base64 = string(image.data)
+    if (this.sessions.get(key) !== session || !base64 || base64.length > 4 * Math.ceil(maxGoImageBytes / 3)) {
+      throw new Error('image-unavailable')
+    }
+    return { base64 }
+  }
+
   watch(payload: unknown, signal: AbortSignal) {
     const { node, hiveOnly } = hiveSubscription.parse(payload).args.request
     const stream = this.feeds.watch(node, signal, { hiveOnly: hiveOnly === true })
@@ -462,16 +696,58 @@ export class HiveHost {
     const session = this.streams.get(data.streamId)
     if (!session || session.native || session.agent.acp) return false
     if ('frame' in data) {
+      if (data.frame.method === 'thread/deleted') {
+        this.forget(session)
+        void this.closeStream(session).catch(() => undefined)
+        return true
+      }
       const pending = session.approvals.size
       const busy = session.busy
       const mode = session.mode
       session.frame(data.frame.method, record(data.frame.params))
       if (session.mode !== mode || session.busy !== busy || pending !== session.approvals.size) this.publish()
+      if (busy && !session.busy && (session.deferredMode !== undefined || session.queued.size)) {
+        void this.afterCodexTurn(session)
+      }
     } else this.forget(session)
     return true
   }
 
+  private async afterCodexTurn(session: Session) {
+    const mode = session.deferredMode
+    if (mode !== undefined) {
+      session.deferredMode = undefined
+      try {
+        await this.setMode(session, mode)
+        session.emit('mode.changed', { modeId: session.mode, synthetic: session.syntheticBypass })
+      } catch {
+        if (this.sessions.get(session.key) === session) {
+          const dropped = [...session.queued.keys()]
+          session.queued.clear()
+          if (dropped.length) session.queueState([], dropped)
+          session.emit('mode.changed', { modeId: session.mode, synthetic: session.syntheticBypass })
+          session.emit('notice', { level: 'warning', text: 'The deferred permission mode could not be confirmed. Select a permission mode again.' })
+        }
+        return
+      }
+    }
+    if (session.queued.size) await this.sendNextQueued(session)
+  }
+
+  private async sendNextQueued(session: Session) {
+    const input = session.queued.values().next().value
+    if (!input || this.sessions.get(session.key) !== session || this.closed) return
+    session.queued.delete(input.clientMessageId)
+    session.queueState([input.clientMessageId])
+    try {
+      await this.dispatch({ op: 'submit', key: session.key, input, placement: 'turn' })
+    } catch {
+      session.emit('notice', { level: 'warning', text: 'The queued Codex message could not be confirmed.' })
+    }
+  }
+
   private forget(session: Session) {
+    this.files.forget(session.key)
     session.room?.disconnected(session)
     if (session.visitor) {
       session.visitor.ended(false)
@@ -567,7 +843,7 @@ export class HiveHost {
       session.room?.recordMode(session)
     }
     if (!session.options.some(option => option.id === mode)) throw new ModeUnavailable()
-    if (session.busy || session.modeChange === 'pending' || session.approvals.size || this.closed) throw new Error('busy')
+    if (session.busy || session.modeChange === 'pending' || session.approvals.size) throw new ModeBusy()
     session.modeChange = 'pending'
     try {
       const sessionId = session.sessionId
@@ -576,6 +852,7 @@ export class HiveHost {
           threadId: sessionId, permissionPreset: mode === 'full-access' ? 'danger-full-access' : 'workspace-write',
         } })
         if (record(record(result).thread).id !== sessionId || confirmedCodexMode(result) !== mode) throw new Error('mode-unconfirmed')
+        session.needsResume = false
       } else if (session.agent.acp) {
         const result = await this.acp!.callHive({ method: 'session/set_mode', params: {
           sessionId, backend: session.agent.acp, modeId: mode,
@@ -584,6 +861,7 @@ export class HiveHost {
       } else throw new Error('mode-unavailable')
       if (this.closed || this.streams.get(session.streamId) !== session) throw new Error('closed')
       session.nativeMode = mode
+      session.lastConfirmedMode = undefined
       session.modeChange = 'idle'
       session.state()
       this.publish()
@@ -625,14 +903,34 @@ export class HiveHost {
     return goAcpHistory(page, workspacePath)
   }
 
-  private async codexHistory(threadId: string, cwd?: string, limit = 100) {
-    const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
-    if (this.closed) throw new Error('closed')
-    return goCodexHistory(page, threadId, cwd)
+  private async codexHistory(threadId: string, cwd?: string, limit = 100, maxPages = 1) {
+    const read = async (beforeSeq?: number) => {
+      const page = await this.peer.call({ method: 'dsh/sessionHistory', params: {
+        threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES),
+        ...(beforeSeq === undefined ? {} : { beforeSeq }),
+      } })
+      if (this.closed) throw new Error('closed')
+      if (!isCodexNativeHistoryPage(page, 'codex:' + threadId)) throw new Error('history-mismatch')
+      return page
+    }
+    const latest = await read()
+    let oldest = latest
+    const records = [...latest.records]
+    // Go consumes its history through the feed, without a load-older action.
+    // Native tool detail can fill a whole page before Go's compact log does.
+    for (let count = 1; count < maxPages && oldest.hasMore; count++) {
+      const beforeSeq = oldest.records[0]?.event.seq
+      if (beforeSeq === undefined || beforeSeq <= 0) break
+      const page = await read(beforeSeq)
+      if (page.header.cwd !== latest.header.cwd || (page.records.at(-1)?.event.seq ?? beforeSeq) >= beforeSeq) break
+      records.unshift(...page.records)
+      oldest = page
+    }
+    return goCodexHistory({ ...latest, records, hasMore: oldest.hasMore }, threadId, cwd)
   }
 
   private async open(agent: Agent, target: Extract<z.infer<typeof hiveRequest>, { op: 'open' }>['target'],
-    mode?: DirectMode, forRoom = false) {
+    mode?: DirectMode, forRoom = false, observe = false) {
     if (mode && !acceptsMode(agent, mode)) throw new ModeUnavailable()
     if (this.closed || this.opening) throw new Error('busy')
     this.opening = true
@@ -660,9 +958,11 @@ export class HiveHost {
           const loaded = record(await this.acp!.call({ method: 'session/load', params: { backend: agent.acp, sessionId } }))
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history.cwd } }
         } else {
-          history = await this.codexHistory(sessionId, target.cwd)
+          history = await this.codexHistory(sessionId, target.cwd, 100, maxGoCodexHistoryPages)
           if (forRoom && history.activeTurnId) throw new Error('busy')
-          result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
+          result = await this.peer.call(observe
+            ? { method: 'thread/read', params: { threadId: sessionId, includeTurns: false } }
+            : { method: 'thread/resume', params: { threadId: sessionId } })
         }
       } else if (agent.id === 'dsh') {
         const created = await createDsh(this.dsh!, target.cwd, this.lifetime.signal)
@@ -700,7 +1000,13 @@ export class HiveHost {
       }
       if (agent.id === 'codex') {
         session.nativeMode = confirmedCodexMode(result)
+        if (observe && history && 'permissionMode' in history) {
+          session.nativeMode ??= history.permissionMode
+          session.lastConfirmedMode = history.lastConfirmedMode
+        }
         session.options = codexOptions
+        session.title = goCodexTitle(thread) ?? history?.title
+        session.needsResume = observe && !history?.activeTurnId
       } else if (agent.acp) {
         const modes = await this.acp!.callHive({ method: 'dsh/sessionModes', params: {
           backend: agent.acp, sessionId: session.sessionId,
@@ -715,7 +1021,10 @@ export class HiveHost {
         session.seq = history.seq
         session.turnId = history.activeTurnId
         session.busy = !!session.turnId
-        for (const event of history.events) this.feeds.append(session.feed, event)
+        for (const event of history.events) {
+          if (event.type === 'user.message' && typeof event.id === 'string') session.seenUserItems.add(event.id)
+          this.feeds.append(session.feed, event)
+        }
       }
       this.streams.set(session.streamId, session)
       session.state()
@@ -743,6 +1052,26 @@ export class HiveHost {
         if (mode && session.mode !== mode && !backendDefault) {
           await this.setMode(session, mode)
         }
+        if (agent.id === 'codex' && !forRoom) {
+          const catalog = await loadModelDirectory({
+            request: (method, params) => this.peer.call({ method, params }),
+          }).catch(() => undefined)
+          if (!this.streams.has(session.streamId) || this.closed) throw new Error('closed')
+          if (catalog) {
+            const effective = projectCodexModel(result)
+            const saved = projectCodexModel(thread)
+            session.currentModel = effective.model ?? saved.model ?? history?.model ?? catalog.default.model
+            session.currentEffort = effective.reasoningEffort ?? saved.reasoningEffort ?? history?.effort
+            session.models = catalog.models
+            session.state()
+          }
+          if (history?.goalActive) {
+            const goal = await this.peer.call({ method: 'thread/goal/get', params: { threadId: session.sessionId } })
+              .catch(() => undefined)
+            if (!this.streams.has(session.streamId) || this.closed) throw new Error('closed')
+            session.goal(record(goal).goal)
+          }
+        }
       } catch (error) {
         this.forget(session)
         await this.closeStream(session).catch(() => {})
@@ -750,6 +1079,7 @@ export class HiveHost {
       }
       // Do not expose a partially opened room to other calls on this connection.
       if (!forRoom) {
+        if (agent.id === 'codex') this.feeds.allowDirectChat(session.feed)
         this.sessions.set(session.key, session)
         this.publish()
       }
@@ -775,6 +1105,9 @@ export class HiveHost {
         const operation = parsed.data.args.request.op
         logger?.warn('hive request rejected', { operation, field: 'mode', reason: 'unavailable' })
         return { ok: false, error: { code: 'unsupported', message: 'This agent does not offer the selected mode. Choose its default mode.' } }
+      }
+      if (error instanceof ModeBusy) {
+        return { ok: false, error: { code: 'busy', message: 'Wait for the current turn or permission change to finish.' } }
       }
       return { ok: false, error: { code: 'failed', message: 'Agent operation could not be confirmed.' } }
     }
@@ -816,11 +1149,13 @@ export class HiveHost {
         if (threads.size === 100) break
       }
       return { sessions: Array.from(threads, ([id, thread]) => ({
-        id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt),
+        id, cwd: thread.cwd, title: goCodexTitle(thread), updatedAt: goCodexUpdatedAt(thread.updatedAt),
+        model: projectCodexModel(thread).model,
       })) }
     }
     if (req.op === 'open') {
-      return (await this.open(this.agent(req.backend), req.target, req.mode)).view()
+      return (await this.open(this.agent(req.backend), req.target, req.mode, false,
+        req.backend === 'codex' && req.target.kind === 'resume')).view()
     }
     if (req.op === 'room-open') {
       if (req.agents[0]!.includes('@') || this.rooms.size >= 16) throw new Error('invalid-room')
@@ -909,8 +1244,16 @@ export class HiveHost {
       return {}
     }
     const session = this.sessions.get(req.key)
-    if (!session && req.op === 'attach') throw new NotLive()
-    if (!session) throw new Error('not-live')
+    if (!session && req.op === 'attach') {
+      const nativeId = req.key.startsWith('codex/') ? req.key.slice('codex/'.length) : ''
+      if (!nativeId || !this.available()) throw new NotLive()
+      try {
+        return (await this.open(this.agent('codex'), { kind: 'resume', sessionId: nativeId }, undefined, false, true)).view()
+      } catch {
+        throw new NotLive()
+      }
+    }
+    if (!session) throw new NotLive()
     if (session.visitor && (req.op === 'mode' || req.op === 'close' ||
       (req.op === 'submit' && visitor !== session.visitor))) throw new Error('seat-unavailable')
     if (session.room && this.changingRooms.has(session.room.id) && req.op !== 'cancel') throw new Error('busy')
@@ -918,20 +1261,138 @@ export class HiveHost {
     const backend = this.agent(session.agent.id).acp
     if (req.op === 'mode') {
       if (session.room) throw new ModeUnavailable()
+      if (session.agent.id === 'codex' && session.busy && session.modeChange === 'idle') {
+        if (!acceptsMode(session.agent, req.mode)) throw new ModeUnavailable()
+        session.deferredMode = req.mode
+        session.emit('notice', { level: 'info', text: 'The permission mode will change after the current Codex turn ends.' })
+        return { mode: req.mode, deferred: true }
+      }
       await this.setMode(session, req.mode)
       return { mode: session.mode, synthetic: session.syntheticBypass }
     }
-    if (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed')) throw new Error('mode-unconfirmed')
     if (req.op === 'attach') return session.view()
+    if (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed')) throw new Error('mode-unconfirmed')
+    if (req.op === 'put-file') {
+      if (!this.uploadCodexFile || session.agent.id !== 'codex' || session.room || session.visitor) {
+        throw new Error('upload-unavailable')
+      }
+      const part = this.files.receive(session.key, req.name, req.data, req.more, req.upload)
+      if (part.upload !== undefined) return part
+      return this.uploadCodexFile(session.sessionId, req.name, part.bytes, this.lifetime.signal, () => {
+        if (this.closed || this.sessions.get(session.key) !== session) throw new Error('closed')
+      })
+    }
+    if (req.op === 'context') {
+      if (!session.context) throw new Error('context-unavailable')
+      return session.context
+    }
+    if (req.op === 'account') {
+      if (session.agent.id !== 'codex' || session.room || session.visitor) throw new Error('unsupported')
+      const [account, quota] = await Promise.all([
+        this.peer.call({ method: 'account/read', params: {} }),
+        this.peer.call({ method: 'account/rateLimits/read', params: {} }).catch(() => undefined),
+      ])
+      return { ...record(account), ...record(quota) }
+    }
+    if (req.op === 'model') {
+      if (session.room || session.visitor || !session.models?.has(req.model)) return { kind: 'unavailable' }
+      if (req.model !== session.model) {
+        const { current } = session.reasoning
+        session.selectedModel = req.model
+        session.selectedEffort = session.reasoning.levels.some(({ id }) => id === current) ? current : null
+        session.emit('model.changed', { model: req.model, source: 'user' })
+        session.emit('effort.changed', { effort: session.selectedEffort })
+        session.state()
+      }
+      return { kind: 'switched' }
+    }
+    if (req.op === 'effort') {
+      const { levels } = session.reasoning
+      if (session.room || session.visitor || !levels.length ||
+          (req.effort !== null && !levels.some(({ id }) => id === req.effort))) {
+        throw new Error('effort-unavailable')
+      }
+      session.selectedEffort = req.effort
+      session.emit('effort.changed', { effort: req.effort })
+      session.state()
+      return {}
+    }
     if (req.op === 'submit') {
-      const { clientMessageId, text } = req.input
-      if (session.busy || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {
-        return { accepted: false, reason: 'busy' }
+      const { clientMessageId, text, images = [] } = req.input
+      if (images.length && (session.agent.id !== 'codex' || session.room || session.visitor ||
+        images.reduce((bytes, image) => bytes + Buffer.byteLength(image.base64, 'base64'), 0) > maxGoImageBytes)) {
+        return { accepted: false, reason: 'Image input is unavailable or exceeds 2 MiB.', dropped: true }
+      }
+      const input = codexPromptInput([
+        ...(text ? [{ type: 'text', text }] : []),
+        ...images.map(({ mediaType, base64: data }) => ({ type: 'image', mediaType, data })),
+      ])
+      if (!input) return { accepted: false, reason: 'Unsupported image input.', dropped: true }
+      if (session.submitted.has(clientMessageId) || session.queued.has(clientMessageId) || session.submitted.size >= 2048) {
+        return { accepted: false, reason: 'busy', dropped: true }
+      }
+      if (text.trim() === '/quota' && !images.length && session.agent.id === 'codex' && !session.room && !session.visitor) {
+        session.submitted.add(clientMessageId)
+        const quota = await this.peer.call({ method: 'account/rateLimits/read', params: {} }).catch(() => undefined)
+        if (this.closed || this.sessions.get(session.key) !== session) throw new NotLive()
+        session.userMessage(req.input)
+        session.emit('notice', { level: 'info', text: formatCodexWeeklyQuota(quota) })
+        session.state()
+        return { accepted: true }
+      }
+      if (req.placement === 'steer') {
+        if (session.agent.id !== 'codex') {
+          return { accepted: false, reason: 'No active Codex turn to steer.', dropped: true }
+        }
+        if (!session.busy || !session.turnId) {
+          // Go may send from a feed that missed turn/started or just ended.
+          // Confirm the target before choosing steer or a fresh turn.
+          const turn = session.turn
+          const metadata = record(await this.peer.call({ method: 'thread/read', params: { threadId, includeTurns: false } }))
+          const thread = record(metadata.thread)
+          const status = thread.id === threadId ? string(record(thread.status).type) : undefined
+          const history = status === 'active'
+            ? await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: 1 } }) : undefined
+          if (this.closed || this.sessions.get(session.key) !== session) throw new NotLive()
+          if (session.turn !== turn || session.modeChange !== 'idle' || session.submitted.has(clientMessageId)
+            || session.queued.has(clientMessageId) || session.submitted.size >= 2048) {
+            return { accepted: false, reason: 'busy', dropped: true }
+          }
+          const turnId = isCodexNativeHistoryPage(history, 'codex:' + threadId) ? history.activeTurnId : undefined
+          if (turnId !== undefined && (!session.turnId || session.turnId === turnId)) {
+            session.frame('turn/started', { turn: { id: turnId } })
+            this.publish()
+          } else if ((status !== 'idle' && status !== 'notLoaded') || session.busy) {
+            return { accepted: false, reason: 'No active Codex turn could be confirmed. Try again once the session updates.', dropped: true }
+          }
+        }
+        if (session.busy && session.turnId) {
+          session.submitted.add(clientMessageId)
+          session.pendingUserPrompts.set(clientMessageId, promptDigest(input))
+          try {
+            await this.peer.call({ method: 'turn/steer', params: { threadId, expectedTurnId: session.turnId, input } })
+          } catch (error) {
+            session.pendingUserPrompts.delete(clientMessageId)
+            throw error
+          }
+          session.userMessage(req.input)
+          return { accepted: true }
+        }
+      }
+      if (session.busy) {
+        if (req.placement === 'followup' && session.agent.id === 'codex' && !session.room && !session.visitor
+          && session.queued.size < 8) {
+          session.queued.set(clientMessageId, req.input)
+          session.queueState()
+          return { accepted: true }
+        }
+        return { accepted: false, reason: 'busy', dropped: true }
       }
       session.submitted.add(clientMessageId)
       session.busy = true
       const turn = ++session.turn
-      session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text, source: 'user', blocks: [] })
+      if (session.agent.id === 'codex') session.pendingUserPrompts.set(clientMessageId, promptDigest(input))
+      session.userMessage(req.input)
       session.emit('turn.start', { origin: 'user' })
       session.state()
       this.publish()
@@ -946,10 +1407,23 @@ export class HiveHost {
           if (session.busy && session.turn === turn) session.turnId = string(reply.turnId) ?? String(turn)
           return { accepted: true }
         }
-        const result = record(await this.peer.call({ method: 'turn/start', params: { threadId, input: [{ type: 'text', text }] } }))
+        if (session.needsResume) {
+          const resumed = await this.peer.call({ method: 'thread/resume', params: { threadId } })
+          session.nativeMode = confirmedCodexMode(resumed)
+          session.lastConfirmedMode = undefined
+          session.needsResume = false
+          session.state()
+        }
+        const effort = session.selectedEffort === null ? session.reasoning.defaultEffort : session.selectedEffort
+        const result = record(await this.peer.call({ method: 'turn/start', params: {
+          threadId, input,
+          ...(session.selectedModel === undefined ? {} : { model: session.selectedModel }),
+          ...(effort === undefined ? {} : { effort }),
+        } }))
         if (session.busy && session.turn === turn) session.turnId ??= string(record(result.turn).id)
         return { accepted: true }
       } catch (error) {
+        session.pendingUserPrompts.delete(clientMessageId)
         if (session.busy && session.turn === turn && !session.turnId) {
           session.finish('failed')
           this.publish()
@@ -1069,6 +1543,7 @@ export class HiveHost {
     for (const session of this.sessions.values()) session.syntheticBypass = false
     this.deletedRooms.clear()
     this.rooms.clear()
+    this.files.clear()
     this.sessions.clear()
     this.streams.clear()
   }

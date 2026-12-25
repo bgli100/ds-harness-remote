@@ -60,7 +60,10 @@ describe('CodexWorkspaceAuthorityService', () => {
 
     const callUpstream = vi.fn(async (method: string) => {
       if (method === 'project/list') {
-        return { data: [{ id: 'proj-1', name: 'Repo', roots: [{ path: root }] }], nextCursor: null }
+        return { data: [
+          { id: 'proj-1', name: 'Repo', roots: [{ path: root }] },
+          { id: 'proj-2', name: 'Other repo', roots: [{ path: outside }] },
+        ], nextCursor: null }
       }
       throw new RpcError('METHOD_NOT_FOUND', 'Unexpected method')
     })
@@ -68,10 +71,13 @@ describe('CodexWorkspaceAuthorityService', () => {
     const service = new CodexWorkspaceAuthorityService(callUpstream)
 
     await expect(service.requireCodexWorkspacePath(validSubdir)).resolves.toBe(validSubdir)
+    await expect(service.requireCodexWorkspacePath(validSubdir, 'proj-1')).resolves.toBe(validSubdir)
+    await expect(service.requireCodexWorkspacePath(validSubdir, 'proj-2')).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+    await expect(service.requireCodexWorkspacePath(validSubdir, 'missing')).rejects.toMatchObject({ code: 'CODEX_PROJECT_NOT_FOUND' })
     await expect(service.requireCodexWorkspacePath('relative/path')).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
     await expect(service.requireCodexWorkspacePath(filePath)).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
     await expect(service.requireCodexWorkspacePath(escapeLink)).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
-    await expect(service.requireCodexWorkspacePath(outside)).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+    await expect(service.requireCodexWorkspacePath(outside, 'proj-1')).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
 
     const listing = await service.listCodexDirectory(root)
     expect(listing.entries.map(entry => entry.name)).toEqual(['packages'])
@@ -508,7 +514,7 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
       ]
       const filteredThreads = await filterThreadListByWorkspaceAuthority(
         { data: repeatedThreads, nextCursor: null },
-        { projectIds: new Set(['proj-allowed']), roots: [allowedProject] },
+        { projectIds: new Set(['proj-allowed']), projectRoots: new Map([['proj-allowed', [allowedProject]]]), roots: [allowedProject] },
       ) as { data: Array<{ id: string }> }
       expect(filteredThreads.data).toHaveLength(15)
       expect(filteredThreads.data.every(item => item.id.startsWith('thr-ok-'))).toBe(true)
@@ -841,6 +847,7 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       frameBuffer: new CodexFrameBuffer(createLogger()),
       approvalsAndTurns,
       threadLifecycle,
+      deletingThreads: new Set(),
       rememberThread: vi.fn(),
       rememberThreadMeta: vi.fn(),
       rememberPermission: vi.fn(),
@@ -868,6 +875,7 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       { method: 'turn/interrupt', params: { threadId: 'thr-1', turnId: 'turn-1' } },
       { method: 'thread/name/set', params: { threadId: 'thr-1', name: 'Renamed' } },
       { method: 'thread/archive', params: { threadId: 'thr-1' } },
+      { method: 'thread/delete', params: { threadId: 'thr-1' } },
       { method: 'thread/unarchive', params: { threadId: 'thr-1' } },
       { method: 'thread/goal/set', params: { threadId: 'thr-1', objective: 'Ship fix', origin: 'user' } },
       { method: 'thread/goal/clear', params: { threadId: 'thr-1', origin: 'user' } },

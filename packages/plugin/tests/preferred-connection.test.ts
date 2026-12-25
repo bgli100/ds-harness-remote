@@ -1,6 +1,80 @@
 import { expect, it, vi } from 'vitest'
-import { connectPreferredTransport } from '../src/preferred-connection.js'
+import { connectPreferredTransport, connectPrivateTurn } from '../src/preferred-connection.js'
+import { monitorPeerChannel } from '../src/client-reconnect.js'
+import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import type { AdaptiveTransport, AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
+
+it('reports a Remote data channel blackhole after two unanswered probes and stops probing on close', async () => {
+  vi.useFakeTimers()
+  try {
+    const timeout = Object.assign(new Error('probe timed out'), { code: 'RPC_TIMEOUT' })
+    const rpc = vi.fn<RemoteClientCore['rpc']>().mockRejectedValue(timeout)
+    const unresponsive = vi.fn()
+    const unsubscribe = vi.fn()
+    let closed!: () => void
+    const client = {
+      rpc: rpc as RemoteClientCore['rpc'],
+      onClose: (callback: () => void) => { closed = callback; return unsubscribe },
+    }
+    monitorPeerChannel(client, unresponsive)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(unresponsive).not.toHaveBeenCalled()
+    rpc.mockResolvedValueOnce({})
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(unresponsive).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(unresponsive).toHaveBeenCalledOnce()
+    expect(rpc).toHaveBeenCalledTimes(4)
+    expect(rpc).toHaveBeenCalledWith('harness.transport.describe', {}, expect.any(AbortSignal), { timeoutMs: 5000 })
+    expect(unsubscribe).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+
+    monitorPeerChannel(client, unresponsive)
+    closed()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(rpc).toHaveBeenCalledTimes(4)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('uses only a working private TURN path and releases it before falling back', async () => {
+  vi.useFakeTimers()
+  try {
+    const close = vi.fn(async () => {})
+    const getStats = vi.fn(() => ({ mode: 'TURN' }))
+    const transport = { connect: async () => {}, close, getStats }
+    const create = () => transport as unknown as AdaptiveTransport
+
+    expect(await connectPrivateTurn(create)).toBe(transport)
+    expect(close).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+
+    getStats.mockReturnValueOnce({ mode: 'Relay' })
+    await expect(connectPrivateTurn(create)).resolves.toBeUndefined()
+    expect(close).toHaveBeenCalledTimes(1)
+
+    const hanging = (hooks: Partial<AdaptiveTransportOptions>) => ({
+      ...transport,
+      connect: () => new Promise((_, reject) => {
+        hooks.signal!.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      }),
+    }) as unknown as AdaptiveTransport
+    const timedOut = connectPrivateTurn(hanging)
+    await vi.advanceTimersByTimeAsync(4_500)
+    await expect(timedOut).resolves.toBeUndefined()
+    expect(close).toHaveBeenCalledTimes(2)
+
+    const denied = Object.assign(new Error('membership denied'), { code: 'MEMBERSHIP_REQUIRED' })
+    await expect(connectPrivateTurn(() => ({
+      ...transport, connect: async () => { throw denied },
+    }) as unknown as AdaptiveTransport)).rejects.toBe(denied)
+    expect(close).toHaveBeenCalledTimes(3)
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 it('selects compatible independent connections with bounded waits and cleans up every loser', async () => {
   for (const scenario of ['direct-first', 'turn-first', 'turn-window', 'both-failed', 'legacy', 'cancel', 'auth-error', 'deadline', 'standby-closed', 'standby-timeout', 'standby-redirect', 'long-config'] as const) {

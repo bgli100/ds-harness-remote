@@ -151,6 +151,7 @@ export class CodexRemoteDomain {
       frameBuffer: this.frameBuffer,
       approvalsAndTurns: this.approvalsAndTurns,
       threadLifecycle: this.threadLifecycle,
+      deletingThreads: new Set(),
       rememberThread: (connectionId, threadId, releaseDetached) => this.rememberThread(connectionId, threadId, releaseDetached),
       rememberThreadMeta: (threadId, thread, cwd) => this.rememberThreadMeta(threadId, codexThreadMeta(thread, cwd)),
       rememberPermission: (threadId, value) => this.rememberPermission(threadId, value),
@@ -763,13 +764,14 @@ export class CodexRemoteDomain {
       && isRecord(message.params) && isRecord(message.params.status) && message.params.status.type === 'notLoaded') {
       this.permissionPresets.delete(threadId)
     }
-    if (message.method === 'thread/closed' && threadId !== undefined) {
+    if ((message.method === 'thread/closed' || message.method === 'thread/deleted') && threadId !== undefined) {
       this.pendingTaskNames.delete(threadId)
       this.threadMeta.delete(threadId)
       const releasing = this.threadLifecycle.isReleasing(threadId)
       this.approvalsAndTurns.clearTurnOwner(threadId)
       this.approvalsAndTurns.declineApprovalsForThreadSync(threadId)
       this.threadLifecycle.closed(threadId)
+      if (message.method === 'thread/deleted') this.lastConfirmedPresets.delete(threadId)
       this.attention?.onSessionRemoved('codex', `codex:${threadId}`)
       if (!releasing) this.frameBuffer.deleteThread(threadId)
     }
@@ -858,8 +860,15 @@ export class CodexRemoteDomain {
 
   private rememberPermission(threadId: string, value: unknown): void {
     const preset = codexPermissionPresetFromResponse(value)
-    if (preset === undefined) this.permissionPresets.delete(threadId)
-    else {
+    if (preset === undefined) {
+      this.permissionPresets.delete(threadId)
+      if (isRecord(value)) {
+        const settings = isRecord(value.threadSettings) ? value.threadSettings : value
+        if (settings.approvalPolicy !== undefined && (settings.sandboxPolicy ?? settings.sandbox) !== undefined) {
+          this.lastConfirmedPresets.delete(threadId)
+        }
+      }
+    } else {
       this.permissionPresets.set(threadId, preset)
       setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES)
     }

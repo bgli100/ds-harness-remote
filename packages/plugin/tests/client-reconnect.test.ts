@@ -7,6 +7,7 @@ import { createEvent, createRpcResponse, decodeMessage, encodeMessage } from '@d
 import { afterEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ClientModeRuntime, remoteHostFeatures } from '../src/client-runtime.js'
+import { ClientReconnect } from '../src/client-reconnect.js'
 import type { ConnectedRemote } from '../src/client-runtime-contract.js'
 import { resolveConfig } from '../src/config.js'
 import { IdentityStore } from '../src/identity-store.js'
@@ -46,6 +47,22 @@ const cleanup = async () => {
   directory = undefined
 }
 afterEach(cleanup)
+
+it('retries a dropped private TURN promptly and backs off if the relay stays unavailable', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0.999999)
+  const reconnect = new ClientReconnect(resolveConfig({ reconnect: { maxDelayMs: 30_000 } }).reconnect)
+  const dial = vi.fn<(_signal: AbortSignal) => Promise<void>>()
+    .mockRejectedValueOnce(Object.assign(new Error('Private TURN offline'), { code: 'TURN_UNAVAILABLE', retryable: true }))
+    .mockResolvedValue(undefined)
+  reconnect.start(dial, undefined, true)
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(dial).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(28_000)
+  expect(dial).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(dial).toHaveBeenCalledTimes(2)
+})
 
 async function fixture(enabled = true) {
   directory = await mkdtemp(join(tmpdir(), 'remote-reconnect-'))
@@ -97,6 +114,75 @@ async function fixture(enabled = true) {
   vi.spyOn(Math, 'random').mockReturnValue(0.999999)
   return { runtime, gateway, localInvoke, connect, remotes, makeRemote }
 }
+
+it('retries a temporary CodeX catalog failure and reopens the same workspace after a host disconnect', async () => {
+  const f = await fixture()
+  const respond = (request: ReturnType<typeof decodeMessage>) => {
+    const { method, params } = request.payload as { method: string; params: { method?: string } }
+    if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1'] }
+    if (method === 'codex.app.call') {
+      if (params.method === 'project/list') return { data: [{ id: 'repo', name: 'Repo', roots: [{ path: '/srv/repo' }] }] }
+      if (params.method === 'thread/list') return { data: [{ id: 'thread', projectId: 'repo', cwd: '/srv/repo' }] }
+      if (params.method === 'model/list') return { data: [{ id: 'example', isDefault: true }] }
+    }
+    throw new Error(`Unexpected request: ${method}/${params?.method}`)
+  }
+  f.remotes[0]!.carrier.responseFor = respond
+  const [workspace] = await f.runtime.listCodexWorkspaces('host-1')
+  await f.runtime.openCodexWorkspace('host-1', workspace!.workspaceId)
+  const signal = new AbortController().signal
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lJihxwAAAABJRU5ErkJggg=='
+  await expect(f.runtime.handleControl('plugin.route', {
+    targetDeviceId: 'host-1', route: 'api/session/uploadFileBinary', body: { endpoint: 'image', payload: {
+      sessionId: 'codex:thread', data: png, name: 'image.png', mediaType: 'image/png',
+    } },
+  }, signal)).resolves.toMatchObject({ ok: true, value: { status: 200, json: { ok: true, value: {
+    receiptId: expect.any(String), image: {
+      attachmentId: expect.any(String), mediaType: 'image/png', name: 'image.png',
+      bytes: Buffer.from(png, 'base64').length, width: 1, height: 1,
+    },
+  } } } })
+  f.connect.mockImplementationOnce(async id => {
+    const remote = await f.makeRemote(id)
+    f.remotes.at(-1)!.carrier.responseFor = request => {
+      const { method, params } = request.payload as { method: string; params: { method?: string } }
+      if (method === 'codex.app.call' && params.method === 'project/list') {
+        throw Object.assign(new Error('Catalog request timed out'), { code: 'RPC_TIMEOUT' })
+      }
+      return respond(request)
+    }
+    return remote
+  }).mockImplementation(async id => {
+    const remote = await f.makeRemote(id)
+    f.remotes.at(-1)!.carrier.responseFor = respond
+    return remote
+  })
+  // A retired connection may still be closing a subscription when the Host
+  // comes back. The gateway has already discarded the old connection ID.
+  vi.spyOn(f.runtime as unknown as { closePreview: () => Promise<void> }, 'closePreview')
+    .mockImplementationOnce(() => new Promise(() => {}))
+  f.remotes[0]!.carrier.drop(Object.assign(new Error('Old connection expired'), { code: 'CONNECTION_NOT_FOUND', retryable: false }))
+  expect(f.runtime.desktopReloadSelection()?.workspace).toMatchObject({ backend: 'codex', workspaceId: workspace!.workspaceId })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(f.runtime.status()).toMatchObject({ connected: false, recoveryGeneration: 0 })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(f.runtime.status()).toMatchObject({ connected: true, backend: 'codex', recoveryGeneration: 1,
+    workspaceSelection: { targetDeviceId: 'host-1', workspaceId: workspace!.workspaceId, sessionId: 'codex:thread' },
+  })
+  expect(f.remotes[2]!.carrier.sent.every(message => {
+    const { params } = message.payload as { params?: { method?: string } }
+    return params?.method !== 'turn/start' && params?.method !== 'thread/start'
+  })).toBe(true)
+
+  const desktopSelection = f.runtime.desktopReloadSelection()!
+  await f.runtime.setMode('local')
+  f.runtime.prepareDesktopReloadSelection(desktopSelection)
+  expect(f.runtime.status()).toMatchObject({ mode: 'remote', target: { deviceId: 'host-1' }, connected: false })
+  await f.runtime.restoreDesktopReloadSelection(desktopSelection)
+  expect(f.runtime.status()).toMatchObject({ connected: true, recoveryGeneration: 2,
+    workspaceSelection: { targetDeviceId: 'host-1', workspaceId: workspace!.workspaceId, sessionId: 'codex:thread' },
+  })
+})
 
 it('recovers the selected Host with bounded backoff and fresh reads without replaying in-flight mutations', async () => {
   const f = await fixture()
@@ -318,6 +404,7 @@ it('reopens native read subscriptions once per recovered generation, without rep
   const status = (id: string, connected: boolean, recoveryGeneration: number): RemoteStatus => ({ mode: 'remote', target: { deviceId: id, name: id }, connected, recoveryGeneration, available: true, hostAuthorizationAvailable: false })
   listener(status('host-1', true, 0))
   listener(status('host-1', false, 0))
+  listener({ ...status('host-1', false, 0), mode: 'local', target: undefined, controlUnavailable: true })
   listener(status('host-1', true, 1))
   listener(status('host-1', true, 1))
   expect(reconnect).toHaveBeenCalledTimes(1)

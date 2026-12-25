@@ -115,3 +115,7 @@ Desktop.ini
 *.pid
 *.pid.lock
 *.seed
+
+# Private Desktop deployment configuration
+private-turn.json
+desktop-fork.local.json

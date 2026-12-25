@@ -21,8 +21,12 @@ export function acceptsMode(agent: { id: string; acp?: string }, mode: DirectMod
 }
 
 export function confirmedCodexMode(result: unknown): DirectMode | undefined {
-  const preset = codexPermissionPresetFromResponse(result)
-  if (preset) return preset === 'danger-full-access' ? 'full-access' : 'auto'
+  return codexModeForPreset(codexPermissionPresetFromResponse(result))
+}
+
+export function codexModeForPreset(preset: unknown): DirectMode | undefined {
+  if (preset === 'danger-full-access') return 'full-access'
+  if (preset === 'workspace-write') return 'auto'
 }
 
 // Only the session's mode catalog is authoritative. Never interpret model

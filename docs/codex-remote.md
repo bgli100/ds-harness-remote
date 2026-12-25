@@ -82,11 +82,13 @@ Workspace 使用 `codex-workspace:project:`，Session 使用 `codex:<threadId>`�
 
 Desktop 端会把 Codex Thread 映射成临时 DSH Session，把 History 和实时 frame 映射成原生 Session
 事件。Android 端直接消费同一 Codex 领域，并只在移动端内存中生成展示投影。
+Desktop 的工作区和会话列表开启时，定期查看主机最近的会话。发现新会话后重新读取目录，并同步其工作区归属。
+DSH Go 开始首轮后写入 Codex 目录的会话，沿用这个刷新流程。
 
-实时投影覆盖 assistant、reasoning、plan、命令输出、文件输出、文件变更摘要、MCP progress、
+实时投影覆盖 assistant、reasoning、plan、命令输出、文件输出、文件变更和 MCP progress、
 Thread 状态和模型切换。Web Search、Subagent、Image、Compaction 和 Review Mode 复用原生工具卡片。
-大段实时工具输出只保留有界内存窗口；文件 patch 只传递路径和变更类型，不把原始 diff 写成
-Workspace 文件内容。
+大段实时工具输出只保留有界内存窗口。Desktop 和 DSH Go 的聊天工具详情显示已授权的 Codex
+会话文件补丁，每条结果最多 8192 个字符。历史补丁来自同一会话的文件变更记录。
 
 History 优先使用 Host 分页 `dsh/sessionHistory`，旧 App Server 才回退到 `thread/read(includeTurns:true)`；不能把失败当空历史。Host 按 DSH 消息边界分页后再传输。Client 只在当前可见 Thread 的标题、预览、目录和
 标识中做本地搜索。
@@ -99,8 +101,12 @@ Project create、Thread create、rename、archive、restore、prompt、interrupt
 
 Host 仅将 Codex 已确认的当前权限作为 Thread 的生效设置。显式切换需上游确认，并同步给观察者。
 普通发送和 fork 不重放缓存的 preset，新 Thread 使用 `workspace-write`。纯查看只读取已授权的历史和
-Host 内存快照，不恢复会话。线程卸载后当前权限回到未知，Web 可单独显示上次确认的值。
-这项提示由 Host 在内存中按线程保存，最多 256 项，App Server 重置后清空，不能用于执行或文件授权。
+Host 内存快照，不恢复会话。线程卸载后当前权限回到未知，Desktop、DSH Go 和 Web 可显示上次确认的值。
+Host 在内存中按线程保留最多 256 项提示，收到不同且无法表示的策略或 App Server 重置时清除相应提示。
+该值仅用于显示，实际发送和文件授权继续使用各自的权限流程。
+
+在 Desktop 或 DSH Go 的 Codex 单聊输入 `/quota`，可查询 7 天额度的已用百分比、剩余百分比和重置时间。
+额度查询走 `account/rateLimits/read`，只投影周额度窗口。DSH Go 的账号接口也返回该窗口。
 
 文件预览与执行权限分开。Host 对每次读取和下载分块校验连接及 Thread 工作区，允许按绝对路径
 读取 Host 用户主目录中的普通文件，例如 Downloads 中的图片。工作区和 POSIX 临时目录沿用原有读取范围。
@@ -109,6 +115,8 @@ Host 内存快照，不恢复会话。线程卸载后当前权限回到未知，
 
 Codex 支持文本 Prompt，以及 Desktop 剪贴板粘贴或 Android 系统图片选择器提供的 PNG、JPEG、WebP、
 GIF 图片 Prompt。长截图按单张总像素（最多 4000 万）和文件大小校验，图片走受限的加密分块传输。
+Desktop 上传图片会收到含媒体类型、字节数和尺寸的图片回执，新建会话可直接上传附件。
+主机连接恢复后 Desktop 重新打开原 Codex Workspace，恢复原会话的读取与订阅。
 Desktop 普通文件通过专用工作区上传通道写入当前
 Codex 会话的工作目录，发送时将同一会话的上传回执转换为相对路径引用。上传不会覆盖已有文件。
 外部图片 URL 和由 Client 指定 Host 上传目录的操作不开放。
@@ -116,6 +124,10 @@ Codex 会话的工作目录，发送时将同一会话的上传回执转换为�
 权限遵循 Remote 原有 Host 边界：同账号 membership、Host identity 固定、Noise 安全通道、自适应
 传输和连接隔离都必须继续成立。虚拟 Workspace/Session 不得写入 DSH SessionStore、Workspace 存储、
 Harness 日志或第二份 Codex 数据存储。
+
+专用主机可通过环境变量 `DSH_REMOTE_CODEX_SHARED_STEER=1` 允许已认证且正在订阅同一会话的设备，
+向已知 ID 的当前回合插话。`DSH_REMOTE_CODEX_SHARED_INTERRUPT=1` 可让此类设备中断同一回合。
+两项设置分别启用，审批和回合所有权由原设备负责。
 
 ## 配置
 

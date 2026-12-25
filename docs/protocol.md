@@ -782,6 +782,7 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `codex.app.*` RPC 和 event namespace；只有认证 Client Plugin 内的临时展示 target 可以把它包装成
 原生 Harness Session carrier，Android Client 则只能在本机内存中投影到已有移动端状态。Host、Server
 与 Android 都不得伪造或持久化第二份 Harness/CodeX Session。
+PC 的永久删除操作通过 `thread/delete {threadId}` 交给 Codex App Server。Host 先验证工作区访问权限和会话空闲状态。
 跨机器会话导入的受限写入见[跨机器会话传输](#跨机器会话传输)。
 
 工作区根目录写入只通过独立 `workspace.upload.v1` 的四个固定 RPC，
@@ -795,6 +796,23 @@ Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-g
 `agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
 调用结果的业务值为 `{ok:true,result}` 或 `{ok:false,error}`。订阅传 `{node}`，首项 `{v:1,node}`，
 后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
+Codex 单聊使用 `capabilities.models` 返回当前模型和 Host 提供的可见选项。
+`model {key,model}` 从该列表选择模型，成功时返回 `{kind:"switched"}`，后续消息使用该选择。
+`capabilities.effort` 返回当前模型支持的思考等级。`effort {key,effort}` 选择列表内的等级，传 `null` 恢复该模型的默认等级。
+换模型时沿用它支持的已选等级，否则采用新模型的默认等级。选择保存在当前连接的会话内。
+已保存的 Codex 单聊可由手机直接发起 `attach`。Host 校验会话和工作区后读取历史、模型、思考等级和权限，并订阅实时状态。
+已卸载的会话可将主机上次确认的权限显示为 `capabilities.modes.current`，同时用 `capabilities.modes.lastConfirmed` 标记该显示值。
+同一已认证连接可先订阅蜂巢看板，再用 `attach` 或 `open` 返回的随机订阅地址读取 Codex 单聊。
+声明 `hiveOnly: true` 的订阅仍只读取蜂巢共享内容。
+空闲会话在第一次发送时才恢复执行。历史中的思考摘要、工具记录和图片引用用于展示，审批由实时会话提供。
+`agentBackends/image` 接受 `{key,id}`，仅返回同一已授权会话的 Codex 图片，解码后最多 2 MiB。
+手机发送图片时，`submit.input.images` 接受最多 4 张 PNG、JPEG、WebP 或 GIF，总量最多 2 MiB。
+实时 `user.message` 使用发送请求的 `clientMessageId`，图片通过同一会话的 `agentBackends/image` 读取。
+普通文件通过 `put-file` 分块上传，单块 2 MiB，单文件最多 20 MiB。现有工作区上传服务重新校验会话目录，
+用返回的相对路径关联消息。重名文件另存，原文件保留。
+运行中发送 `submit` 时，`placement=steer` 插入已知的当前回合；`placement=followup` 在单聊中排队，当前回合正常完成后发送。
+Codex 单聊运行中收到权限模式选择时返回 `deferred: true`。Host 在当前回合结束后确认变更，再发送已排队的消息。
+支持的实时信息还包括会话标题、工具输出、计划、目标、Token 和上下文占用。账户读取只返回已脱敏的账号类型和套餐。
 DSH Go 的 `sessions` 操作以 Unix 毫秒返回 Codex 会话的 `updatedAt`。转换仅在 Go 兼容层执行，原生 `thread/list` 保留上游时间单位。
 Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionId>` 作为会话键。ACP 列表沿用网关的毫秒时间戳。恢复前由网关校验后端、会话及工作区，使用原生 `session/load`，失败时不新建会话。每次重新打开都有独立的 `instanceId` 和订阅地址。`attach` 在当前连接找不到会话时返回 `not-live`，客户端可以调用只读的 `preview` 或发送 `open` 并指定 `target.kind=resume`。预览和恢复都通过当前连接的 `dsh/sessionHistory` 校验访问权限并读取近期文本。预览返回 `{events,hasEarlier}`，恢复时先将历史事件写入连接内的订阅流，不重发消息、工具调用或审批。
 审批请求 `permission` 使用 `{key,requestId,decision}`。单次决定的 `kind` 为 `allow-once` 或 `reject`，可选的 `optionId` 必须匹配当前请求提供的同名选项。拒绝时可带 `message`。
@@ -1699,6 +1717,9 @@ CodeX App Server 的 `project/list` 是虚拟 Workspace 的首选来源。只要
 目录，或该方法不可用时，Host 才可把 App Server 自己通过 `thread/list` 返回的绝对 `cwd` 作为精确
 Workspace authority；Client Plugin、Remote Web 与 Android Client 可为这些 `cwd` 生成只读后备
 Workspace。不得从多个 `cwd` 推测或提升到共同父目录。没有绝对 `cwd` 的 Thread 在后备模式下不可见。
+
+`thread/start` 可带 `projectId`。Host 在 `project/list` 可见项目中查找该 ID，并用该项目的根目录校验
+`cwd`，再由 App Server 保存项目归属。使用后备 Workspace 时按 `cwd` 创建。
 
 `project/create` 只允许 `{ name, roots: [{ path }], idempotencyKey }`：`name` 为 1..256 字符，
 `idempotencyKey` 为 16..256 字符，且 `roots` 必须恰好包含一个 1..4096 字符的绝对目录。Host 必须在

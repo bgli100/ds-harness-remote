@@ -35,6 +35,7 @@ const imageInput = z.object({
 }).strict()
 const input = z.array(z.union([textInput, imageInput])).min(1).max(16)
 const permissionPreset = z.enum(['workspace-write', 'danger-full-access'])
+export const codexReasoningEffort = z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
 const projectRoot = z.object({
   path: z.string().min(1).max(4096),
 }).strict()
@@ -51,6 +52,7 @@ const turnWindow = z.union([
 
 const schemas = {
   'account/read': z.object({ refreshToken: z.literal(false).optional() }).strict(),
+  'account/rateLimits/read': z.object({}).strict(),
   'model/list': z.object({
     cursor,
     limit: z.number().int().min(1).max(100).optional(),
@@ -98,6 +100,7 @@ const schemas = {
   }).strict(),
   'thread/start': z.object({
     cwd: z.string().min(1).max(4096),
+    projectId: id.optional(),
     model: z.string().min(1).max(128).optional(),
     personality: z.string().min(1).max(64).optional(),
     permissionPreset: permissionPreset.optional(),
@@ -122,13 +125,14 @@ const schemas = {
   }).strict().refine(params => params.objective !== undefined || params.status !== undefined),
   'thread/goal/clear': z.object({ threadId: id, origin: z.literal('user') }).strict(),
   'thread/archive': z.object({ threadId: id }).strict(),
+  'thread/delete': z.object({ threadId: id }).strict(),
   'thread/unarchive': z.object({ threadId: id }).strict(),
   'thread/unsubscribe': z.object({ threadId: id }).strict(),
   'turn/start': z.object({
     threadId: id,
     input,
     model: z.string().min(1).max(128).optional(),
-    effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional(),
+    effort: codexReasoningEffort.optional(),
     summary: z.enum(['auto', 'concise', 'detailed', 'none']).optional(),
     personality: z.string().min(1).max(64).optional(),
     permissionPreset: permissionPreset.optional(),

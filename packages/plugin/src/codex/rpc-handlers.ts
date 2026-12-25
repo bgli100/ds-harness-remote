@@ -13,6 +13,7 @@ import { findImageBlock, findProjectedImageAttachment, type CodexHistoryReader }
 import { codexThreadGoal, type AllowedCodexAppMethod } from './method-policy.js'
 import type { CodexPeerBridge } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
+import { projectCodexWeeklyQuota } from './weekly-quota.js'
 import {
   codexPermission,
   codexThreadPermissionParams,
@@ -49,6 +50,7 @@ export interface CodexRpcContext {
   frameBuffer: CodexFrameBuffer
   approvalsAndTurns: CodexApprovalTurnCoordinator
   threadLifecycle: CodexThreadLifecycle
+  deletingThreads: Set<string>
   rememberThread: (connectionId: string, threadId: string, releaseDetached?: boolean) => void
   rememberThreadMeta: (threadId: string, thread: Record<string, unknown> | undefined, cwd?: string) => void
   rememberPermission: (threadId: string, value: unknown) => void
@@ -162,10 +164,15 @@ async function handleSessionHistory(
   const threadId = params.threadId as string
   const latestHistory = params.beforeSeq === undefined && params.throughSeq === undefined
   const watermark = latestHistory ? ctx.frameBuffer.currentSeq() : undefined
-  const thread = await ctx.historyReader.readThreadForHistory(connectionId, threadId, () => {
+  const savedThread = await ctx.historyReader.readThreadForHistory(connectionId, threadId, () => {
     diagnosticScope.authorized = true
   })
   assertCurrent()
+  const ownerTurnId = ctx.approvalsAndTurns.getTurnOwner(threadId)?.turnId
+  const status = savedThread.status
+  const thread = ownerTurnId !== undefined && (ctx.threadLifecycle.isActive(threadId) || (isRecord(status) && status.type === 'active'))
+    ? withLiveCodexTurn(savedThread, ownerTurnId)
+    : savedThread
   if (isRecord(thread.status) && thread.status.type === 'notLoaded') ctx.rememberPermission(threadId, undefined)
   if (watermark !== undefined) ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
   let page: ReturnType<typeof paginateCodexNativeHistory>
@@ -191,9 +198,6 @@ async function handleSessionHistory(
     }
     throw error
   }
-  const activeTurnId = typeof page.activeTurnId === 'string'
-    ? page.activeTurnId
-    : ctx.approvalsAndTurns.getTurnOwner(threadId)?.turnId
   let goalActive = ctx.getThreadGoalActive(threadId)
   if (latestHistory && goalActive === undefined) {
     const snapshot = await ctx.readThreadGoal(threadId)
@@ -203,9 +207,21 @@ async function handleSessionHistory(
   return {
     ...page,
     ...(goalActive === undefined ? {} : { goalActive }),
-    ...(activeTurnId === undefined ? {} : { activeTurnId }),
     ...ctx.getPermissionSnapshot(threadId),
   }
+}
+
+function withLiveCodexTurn(thread: Record<string, unknown>, turnId: string): Record<string, unknown> {
+  const turns = Array.isArray(thread.turns) ? thread.turns.filter(isRecord) : []
+  if (turns.some(turn => turn.status === 'inProgress' || turn.status === 'running')) return thread
+  const tail = turns.at(-1)
+  // A history read can see an unfinished rollout as interrupted while its
+  // live turn is still owned by the running App Server.
+  if (tail?.id === turnId && tail.status === 'interrupted' && tail.completedAt == null && tail.error == null) {
+    return { ...thread, turns: [...turns.slice(0, -1), { ...tail, status: 'inProgress' }] }
+  }
+  if (turns.some(turn => turn.id === turnId)) return thread
+  return { ...thread, turns: [...turns, { id: turnId, status: 'inProgress', startedAt: Date.now(), items: [] }] }
 }
 
 async function handleSessionAttachment(
@@ -265,7 +281,8 @@ async function handleThreadStart(
   diagnosticScope: { authorized: boolean },
 ): Promise<unknown> {
   const attached = ctx.hasPeer(connectionId)
-  const cwd = await ctx.workspaceAuthority.requireCodexWorkspacePath(params.cwd as string)
+  const projectId = params.projectId as string | undefined
+  const cwd = await ctx.workspaceAuthority.requireCodexWorkspacePath(params.cwd as string, projectId)
   assertCurrent()
   diagnosticScope.authorized = true
   const permission = codexPermission(params, 'workspace-write')
@@ -535,6 +552,35 @@ async function handleThreadSimpleMutation(
 
 // --- Turn Mutation handlers ---
 
+async function handleThreadDelete(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<{ deleted: true }> {
+  const threadId = params.threadId as string
+  const allowed = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  const status = allowed.thread.status
+  if ((isRecord(status) && status.type === 'active') || ctx.threadLifecycle.isActive(threadId) ||
+    ctx.approvalsAndTurns.getTurnOwner(threadId) || ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId) ||
+    ctx.deletingThreads.has(threadId)) {
+    throw new RpcError('CODEX_THREAD_BUSY', 'Wait until the CodeX session is idle to delete it.')
+  }
+  ctx.deletingThreads.add(threadId)
+  try {
+    const result = await ctx.callUpstream('thread/delete', { threadId })
+    assertCurrent()
+    if (!isRecord(result)) throw new RpcError('CODEX_INVALID_RESPONSE', 'CodeX did not confirm the deletion.')
+    ctx.threadLifecycle.closed(threadId)
+    ctx.frameBuffer.deleteThread(threadId)
+    return { deleted: true }
+  } finally {
+    ctx.deletingThreads.delete(threadId)
+  }
+}
+
 async function handleTurnStart(
   ctx: CodexRpcContext,
   connectionId: string,
@@ -545,6 +591,7 @@ async function handleTurnStart(
   const threadId = params.threadId as string
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
+  if (ctx.deletingThreads.has(threadId)) throw new RpcError('CODEX_THREAD_BUSY', 'This CodeX session is being deleted.')
   if (ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
     const currentOwner = ctx.approvalsAndTurns.getTurnOwner(threadId)
     const peerDeviceId = ctx.getPeerDeviceId(connectionId)
@@ -601,7 +648,7 @@ async function handleTurnSteer(
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
-  const claim = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, 'turn/steer')
+  const claim = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, 'turn/steer', params.expectedTurnId as string)
   try {
     const result = await ctx.callUpstream('turn/steer', codexPermission(params).params)
     assertCurrent()
@@ -648,6 +695,7 @@ async function handleTurnInterrupt(
 const CODEX_RPC_HANDLERS: Record<AllowedCodexAppMethod, CodexRpcHandler> = {
   // Account & Project
   'account/read': handleAccountRead,
+  'account/rateLimits/read': async ctx => projectCodexWeeklyQuota(await ctx.callUpstream('account/rateLimits/read', {})),
   'model/list': handleModelList,
   'project/list': handleProjectList,
   'project/update': (ctx, _c, params, assertCurrent) => handleProjectMutation('project/update', ctx, params, assertCurrent),
@@ -671,6 +719,7 @@ const CODEX_RPC_HANDLERS: Record<AllowedCodexAppMethod, CodexRpcHandler> = {
   'thread/goal/set': (ctx, c, params, assertCurrent, scope) => handleThreadGoal('thread/goal/set', ctx, c, params, assertCurrent, scope),
   'thread/goal/clear': (ctx, c, params, assertCurrent, scope) => handleThreadGoal('thread/goal/clear', ctx, c, params, assertCurrent, scope),
   'thread/archive': (ctx, c, params, assertCurrent, scope) => handleThreadSimpleMutation('thread/archive', ctx, c, params, assertCurrent, scope),
+  'thread/delete': handleThreadDelete,
   'thread/unarchive': (ctx, c, params, assertCurrent, scope) => handleThreadSimpleMutation('thread/unarchive', ctx, c, params, assertCurrent, scope),
   'thread/unsubscribe': handleThreadUnsubscribe,
 

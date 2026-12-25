@@ -19,6 +19,7 @@ interface Feed {
   epoch: string
   head: number
   bytes: number
+  directChat?: true
   entries: { entry: Entry; size: number; publicEntry?: Entry }[]
 }
 interface Reader {
@@ -32,6 +33,7 @@ interface Link {
   peers: HiveNeighbours
   node: string
   hiveOnly: boolean
+  acceptsDirectChat: boolean
   denied: unknown[]
   readers: Map<number, Reader>
   wake?: () => void
@@ -111,6 +113,11 @@ export class HiveFeeds {
     for (const link of this.links.values()) link.wake?.()
   }
 
+  allowDirectChat(name: string): void {
+    const feed = this.feeds.get(name)
+    if (feed) feed.directChat = true
+  }
+
   receive(node: string, raw: unknown): void {
     const link = this.links.get(node)
     if (!link || link.node !== node || link.signal.aborted) throw new Error('link-lost')
@@ -127,11 +134,13 @@ export class HiveFeeds {
       if (frame[0] === 'open') {
         if (link.readers.size + link.denied.length >= 64 || link.readers.has(ch)) throw new Error('invalid-channel')
         const [, , name, from] = frame
-        if (link.hiveOnly && !allowedHiveOnlyFeed(this.id, name)) {
+        const feed = this.feeds.get(name)
+        // Go opens its Hive dashboard and chat on separate nodes of the same
+        // carrier. The private address is issued only through authenticated RPC.
+        if (link.hiveOnly && !(link.acceptsDirectChat && feed?.directChat) && !allowedHiveOnlyFeed(this.id, name)) {
           link.denied.push(['data', ch, null])
           continue
         }
-        const feed = this.feeds.get(name)
         const resume = feed && feed.epoch === from.epoch && (!from.mark || from.mark === this.boot) && (from.after ?? 0) <= feed.head
         link.readers.set(ch, { name, sent: resume ? from.after ?? 0 : -1, first: true, waiting: false })
       } else if (frame[0] === 'close') link.readers.delete(ch)
@@ -150,6 +159,7 @@ export class HiveFeeds {
     const link: Link = {
       node,
       hiveOnly: node !== this.directNode,
+      acceptsDirectChat: options.hiveOnly !== true,
       denied: [],
       signal,
       readers: new Map(),

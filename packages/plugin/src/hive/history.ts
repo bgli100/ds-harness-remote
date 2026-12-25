@@ -1,14 +1,20 @@
+import { goCodexEvent } from './codex-events.js'
+import { codexModeForPreset } from './modes.js'
 import { normalizeNativeEventEntry } from '../acp/virtual-history.js'
-import { isCodexNativeHistoryPage, type NativeEvent } from '../codex/virtual-history.js'
+import { isCodexNativeHistoryPage, type NativeEvent, type ToolEventView } from '../codex/virtual-history.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 
 // Both preview and the initial live feed use the same authorized history page.
-// Only project visible conversation text. Never replay tools or approvals.
+// Project read-only conversation records. Approval state comes only from the live stream.
 export function goCodexHistory(page: unknown, threadId: string, cwd?: string) {
   if (!isCodexNativeHistoryPage(page, 'codex:' + threadId) ||
     (cwd && cwd !== '~' && page.header.cwd !== cwd)) throw new Error('history-mismatch')
-  return { ...projectText(page.records, page.hasMore), cwd: page.header.cwd,
-    turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId }
+  return { ...projectText(page.records, page.hasMore, true), cwd: page.header.cwd,
+    title: page.header.title,
+    model: page.header.model, effort: page.header.reasoningEffort,
+    permissionMode: codexModeForPreset(page.permissionPreset),
+    lastConfirmedMode: page.permissionPreset === null ? codexModeForPreset(page.lastConfirmedPermissionPreset) : undefined,
+    turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId, goalActive: page.goalActive }
 }
 
 export function goAcpHistory(value: unknown, cwd: string) {
@@ -21,14 +27,15 @@ export function goAcpHistory(value: unknown, cwd: string) {
     if (!entry || !Number.isSafeInteger(entry.event.seq) || entry.event.seq < 0) throw new Error('history-invalid')
     return entry
   })
-  return { ...projectText(entries, page.hasMore), cwd, running: page.running, activeTurnId: undefined }
+  return { ...projectText(entries, page.hasMore), cwd, title: undefined, model: undefined, effort: undefined, goalActive: undefined, running: page.running, activeTurnId: undefined }
 }
 
-function projectText(records: readonly { event: NativeEvent }[], hasMore: boolean) {
+function projectText(records: readonly { event: NativeEvent; view?: ToolEventView }[],
+  hasMore: boolean, codex = false) {
   const events: JsonRecord[] = []
   let seq = 0
   let turn = 0
-  for (const { event } of records) {
+  for (const { event, view } of records) {
     seq = Math.max(seq, event.seq + 1)
     const data = record(event.data)
     if (typeof data.turn === 'number') turn = data.turn
@@ -37,8 +44,12 @@ function projectText(records: readonly { event: NativeEvent }[], hasMore: boolea
       events.push({ ...base, type: 'turn.start', origin: 'user' })
     } else if (event.type === 'turn/end') {
       const reason = record(data.reason).kind
-      const kind = reason === 'completed' ? 'completed' : reason === 'interrupted' ? 'cancelled' : 'failed'
+      const kind = reason === 'completed' ? 'completed'
+        : reason === 'interrupted' || reason === 'aborted' ? 'cancelled' : 'failed'
       events.push({ ...base, type: 'turn.end', reason: { kind } })
+    } else if (codex) {
+      const projected = goCodexEvent({ type: event.type, data, view })
+      if (projected) events.push({ ...base, ...projected })
     } else if (event.type === 'user/message' || event.type === 'assistant/message') {
       const user = event.type === 'user/message'
       const message = user ? data : record(data.message)

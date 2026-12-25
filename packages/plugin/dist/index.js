@@ -6420,7 +6420,7 @@ import { randomBytes as randomBytes22 } from "crypto";
 import { setTimeout as setTimeout2 } from "timers/promises";
 import { createCipheriv, createDecipheriv } from "crypto";
 import {
-  createHash as createHash2,
+  createHash as createHash3,
   createHmac,
   createPrivateKey,
   createPublicKey,
@@ -6447,14 +6447,14 @@ import { promisify as promisify2 } from "node:util";
 import { randomBytes as randomBytes32, sign } from "node:crypto";
 import { randomBytes as randomBytes42 } from "crypto";
 import { createHash as createHash22, randomUUID as randomUUID22 } from "crypto";
-import { isIPv4 } from "net";
+import { isIPv4 as isIPv42 } from "net";
 import * as timers from "node:timers/promises";
 import { randomBytes as randomBytes72 } from "crypto";
 import { isIPv4 as isIPv44 } from "net";
 import { randomBytes as randomBytes52 } from "crypto";
 import { randomUUID as randomUUID32 } from "crypto";
 import { createHmac as createHmac4, randomBytes as randomBytes62 } from "crypto";
-import { isIPv4 as isIPv42, isIPv6 } from "node:net";
+import { isIPv4 as isIPv422, isIPv6 } from "node:net";
 import { isIPv4 as isIPv43 } from "node:net";
 import { promises as dns } from "node:dns";
 import { isIP as isIP2, SocketAddress } from "node:net";
@@ -6462,7 +6462,7 @@ import { connect as connect3, createServer as createServer2 } from "node:net";
 import { isIP as isIP3 } from "node:net";
 import * as tls2 from "node:tls";
 import { setTimeout as setTimeout42 } from "timers/promises";
-import { createHash as createHash3 } from "crypto";
+import { createHash as createHash32 } from "crypto";
 import * as os from "node:os";
 import { createHmac as createHmac5, randomBytes as randomBytes82 } from "crypto";
 import { randomBytes as randomBytes10 } from "crypto";
@@ -7206,7 +7206,7 @@ function exportKeyingMaterial(label, length, masterSecret, localRandom, remoteRa
   return prfPHash(masterSecret, seed, length);
 }
 function hash2(algorithm, data2) {
-  return createHash2(algorithm).update(data2).digest();
+  return createHash3(algorithm).update(data2).digest();
 }
 function prfVerifyData(masterSecret, handshakes, label, size2 = 12) {
   const bytes = hash2("sha256", handshakes);
@@ -8334,7 +8334,7 @@ function isStunMessage(data2) {
   return data2.length === HEADER_LENGTH + length;
 }
 function ipAddressToBuffer(address2) {
-  if (isIPv42(address2)) {
+  if (isIPv422(address2)) {
     const buf = Buffer.allocUnsafe(4);
     const parts = address2.split(".");
     for (let i = 0; i < 4; i++) {
@@ -8348,7 +8348,7 @@ function ipAddressToBuffer(address2) {
   const sections = address2.split(":", 8);
   for (let i = 0; i < sections.length; i++) {
     let v4Buffer;
-    if (isIPv42(sections[i])) {
+    if (isIPv422(sections[i])) {
       v4Buffer = ipAddressToBuffer(sections[i]);
       sections[i] = v4Buffer.subarray(0, 2).toString("hex");
     }
@@ -8395,7 +8395,7 @@ function bufferToIpAddress(buf) {
   return result;
 }
 function isIpV4Address(address2) {
-  return isIPv42(address2);
+  return isIPv422(address2);
 }
 function packAddress(value) {
   const [address2] = value;
@@ -8791,7 +8791,7 @@ async function waitForListening(server, host, port) {
   });
 }
 function makeTurnIntegrityKey(username, realm, password) {
-  return createHash3("md5").update(Buffer.from([username, realm, password].join(":"))).digest();
+  return createHash32("md5").update(Buffer.from([username, realm, password].join(":"))).digest();
 }
 function isChannelData(data2) {
   return data2.length >= 4 && (data2[0] & 192) === 64;
@@ -14642,8 +14642,8 @@ var init_lib = __esm({
         const id7 = setTimeout(...args);
         return () => clearTimeout(id7);
       },
-      setInterval: (callback, delay2) => {
-        const id7 = setInterval(callback, delay2);
+      setInterval: (callback, delay3) => {
+        const id7 = setInterval(callback, delay3);
         return () => clearInterval(id7);
       }
     };
@@ -15743,8 +15743,8 @@ var init_lib = __esm({
       handleAbort = () => {
         this.stop();
       };
-      schedule(delay2) {
-        const handle = this.scheduler.setTimeout(this.handleTimer, delay2);
+      schedule(delay3) {
+        const handle = this.scheduler.setTimeout(this.handleTimer, delay3);
         if (this.unref) {
           handle?.unref?.();
         }
@@ -15929,8 +15929,8 @@ var init_lib = __esm({
           return;
         }
         this.anchor ??= { time: now + this.latencyMs, dts: next.dts };
-        const delay2 = Math.max(0, this.deadline(next.dts) - now);
-        const handle = this.scheduler.setTimeout(this.handleTimer, delay2);
+        const delay3 = Math.max(0, this.deadline(next.dts) - now);
+        const handle = this.scheduler.setTimeout(this.handleTimer, delay3);
         if (this.unref) {
           handle?.unref?.();
         }
@@ -18330,8 +18330,8 @@ var init_lib = __esm({
         );
       }
       canPairWith(other) {
-        const a = isIPv4(this.host);
-        const b = isIPv4(other.host);
+        const a = isIPv42(this.host);
+        const b = isIPv42(other.host);
         return this.component === other.component && this.transport.toLowerCase() === other.transport.toLowerCase() && canPairTcpCandidates(this, other) && a === b;
       }
       toSdp() {
@@ -19769,10 +19769,10 @@ var init_lib = __esm({
             abort.abort();
           });
           while (!abort.signal.aborted) {
-            const delay2 = 5 / 6 * exp * 1e3;
-            log23("refresh delay", delay2, { exp });
+            const delay3 = 5 / 6 * exp * 1e3;
+            log23("refresh delay", delay3, { exp });
             try {
-              await setTimeout42(delay2, void 0, { signal: abort.signal });
+              await setTimeout42(delay3, void 0, { signal: abort.signal });
             } catch (error62) {
               if (abort.signal.aborted) {
                 return;
@@ -78174,9 +78174,9 @@ async function* paceRelayFragments(frames, isRelay) {
     const started = performance.now();
     yield frame;
     if (index + 1 < frames.length && isRelay()) {
-      const delay2 = frame.byteLength / bytesPerMs - (performance.now() - started);
-      if (delay2 > 0)
-        await new Promise((resolve13) => setTimeout(resolve13, Math.ceil(delay2)));
+      const delay3 = frame.byteLength / bytesPerMs - (performance.now() - started);
+      if (delay3 > 0)
+        await new Promise((resolve13) => setTimeout(resolve13, Math.ceil(delay3)));
     }
   }
 }
@@ -80224,12 +80224,12 @@ var AdaptiveTransport = class extends BaseTransport {
     socket?.close();
     if (this.recoveryTimer !== void 0)
       return;
-    const delay2 = recoveryDelayMs(this.recoveryAttempt, diagnostic);
+    const delay3 = recoveryDelayMs(this.recoveryAttempt, diagnostic);
     this.recoveryAttempt++;
     this.recoveryTimer = setTimeout(() => {
       this.recoveryTimer = void 0;
       void this.reopenControl();
-    }, delay2);
+    }, delay3);
   }
   async reopenControl() {
     const lifetime2 = this.lifetime;
@@ -80906,9 +80906,9 @@ var fileChunk = fileIdentity.extend({
   eof: external_exports.boolean()
 });
 var WorkspaceDownloadPeer = class {
-  constructor(read, limit, render) {
+  constructor(read, limit2, render) {
     this.read = read;
-    this.limit = limit;
+    this.limit = limit2;
     this.render = render;
   }
   active = /* @__PURE__ */ new Map();
@@ -82391,12 +82391,12 @@ var AgentAcpClient = class {
     }
     return Array.isArray(result) ? result : [];
   }
-  async listSessions(path, backend, limit, signal) {
+  async listSessions(path, backend, limit2, signal) {
     const strict = backend !== void 0 && STRICT_CATALOG_BACKENDS.has(backend);
     const result = await this.call("dsh/sessionList", {
       path,
       ...backend === void 0 ? {} : { backend },
-      ...limit === void 0 ? {} : { limit }
+      ...limit2 === void 0 ? {} : { limit: limit2 }
     }, signal).catch((error62) => {
       if (strict)
         throw error62;
@@ -82914,9 +82914,9 @@ var WorkspaceDownloads = class {
     const check2 = (total) => {
       if (signal?.aborted)
         throw new RemoteGatewayError("RPC_ABORTED", "Download cancelled.");
-      const limit = this.maxBytes();
-      if (total > limit)
-        throw new RemoteGatewayError("WORKSPACE_TOO_LARGE", "Download exceeds connection limit.", { maxBytes: limit });
+      const limit2 = this.maxBytes();
+      if (total > limit2)
+        throw new RemoteGatewayError("WORKSPACE_TOO_LARGE", "Download exceeds connection limit.", { maxBytes: limit2 });
       if (total > maxBytes2)
         throw new RemoteGatewayError("RESPONSE_TOO_LARGE", "Download exceeds local limit.", { maxBytes: maxBytes2 });
       if (expectedBytes !== void 0 && total !== expectedBytes)
@@ -83749,10 +83749,24 @@ var RemoteSessionHistoryCache = class {
 };
 var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   threads = /* @__PURE__ */ new Map();
+  promptReceipts = /* @__PURE__ */ new Map();
   pendingPages = /* @__PURE__ */ new Map();
   invalidatedAt = /* @__PURE__ */ new Map();
   epoch = 0;
   minValidEpoch = 0;
+  rememberPrompt(receipt) {
+    const key = receipt.itemId === void 0 ? [receipt.threadId, receipt.turnId] : [receipt.threadId, "item", receipt.itemId];
+    touchLru(this.promptReceipts, JSON.stringify(key), receipt, 128);
+  }
+  promptRequestId(threadId, turnId) {
+    return this.promptReceipts.get(JSON.stringify([threadId, turnId]))?.requestId;
+  }
+  promptItemRequestId(threadId, itemId) {
+    return this.promptReceipts.get(JSON.stringify([threadId, "item", itemId]))?.requestId;
+  }
+  snapshotPromptReceipts() {
+    return [...this.promptReceipts.values()];
+  }
   static pageKey(generation, page) {
     return JSON.stringify([
       generation,
@@ -83826,7 +83840,7 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
     }
     const composite = `${threadId}:${_CodexSessionHistoryCache.pageKey(generation, page)}`;
     const existing = this.pendingPages.get(composite);
-    if (existing !== void 0 && !existing.settled) {
+    if (existing !== void 0 && !existing.settled && !existing.controller.signal.aborted) {
       return attachSharedInFlight(existing, signal);
     }
     const controller = new AbortController();
@@ -83871,6 +83885,7 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   removeThread(threadId) {
     this.invalidateThread(threadId);
     this.threads.delete(threadId);
+    for (const [key, receipt] of this.promptReceipts) if (receipt.threadId === threadId) this.promptReceipts.delete(key);
   }
   clear() {
     this.minValidEpoch = ++this.epoch;
@@ -86825,9 +86840,9 @@ var AcpVirtualHistory = class {
     this.syncSessionCache(session2, void 0, prepended.length > 0);
     return prepended.length > 0 || advanced;
   }
-  async ensureHostHistoryBefore(session2, beforeSeq, limit) {
+  async ensureHostHistoryBefore(session2, beforeSeq, limit2) {
     if (beforeSeq === void 0 || !session2.hostHistoryHasMore) return;
-    const targetCount = limit ?? 1;
+    const targetCount = limit2 ?? 1;
     for (let page = 0; page < 2 && session2.hostHistoryHasMore; page += 1) {
       let count = 0;
       for (const entry2 of session2.events) if (entry2.event.seq < beforeSeq) count += 1;
@@ -86911,14 +86926,14 @@ var AcpVirtualHistory = class {
     if (session2 === void 0) return void 0;
     await this.hydrateSession(session2);
     const beforeSeq = optionalInteger(request2.beforeSeq);
-    const limit = preferMaxMessages ? optionalPositiveInteger(request2.maxMessages) ?? optionalPositiveInteger(request2.limit) : optionalPositiveInteger(request2.limit) ?? optionalPositiveInteger(request2.maxMessages);
-    await this.ensureHostHistoryBefore(session2, beforeSeq, limit);
-    return { session: session2, beforeSeq, limit, throughSeq: optionalInteger(request2.throughSeq), turnWindow: normalizeVirtualHistoryTurnWindow(request2.turnWindow) };
+    const limit2 = preferMaxMessages ? optionalPositiveInteger(request2.maxMessages) ?? optionalPositiveInteger(request2.limit) : optionalPositiveInteger(request2.limit) ?? optionalPositiveInteger(request2.maxMessages);
+    await this.ensureHostHistoryBefore(session2, beforeSeq, limit2);
+    return { session: session2, beforeSeq, limit: limit2, throughSeq: optionalInteger(request2.throughSeq), turnWindow: normalizeVirtualHistoryTurnWindow(request2.turnWindow) };
   }
   async sessionHistory(request2) {
     const prepared = await this.prepareHistoryRequest(request2, true);
     if (prepared === void 0) return failure2("session-not-found", "The Session was not found.");
-    const { session: session2, beforeSeq, limit, throughSeq, turnWindow: turnWindow2 } = prepared;
+    const { session: session2, beforeSeq, limit: limit2, throughSeq, turnWindow: turnWindow2 } = prepared;
     if (beforeSeq === void 0) this.ctx.rememberOpenedSession(session2.sessionId);
     const projections = {
       asOfSeq: session2.projectionSeq ?? -1,
@@ -86937,7 +86952,7 @@ var AcpVirtualHistory = class {
       const page = this.historyPage(session2, {
         beforeSeq,
         throughSeq,
-        limit,
+        limit: limit2,
         turnWindow: turnWindow2,
         extraEnvelopeBytes: utf8JsonByteLength({ events: [], projections }) + 16,
         measureRecordBytes: (entry2) => utf8JsonByteLength(entry2) + utf8JsonByteLength({ event: entry2.event }) + 1
@@ -86948,9 +86963,9 @@ var AcpVirtualHistory = class {
   async sessionPage(request2) {
     const prepared = await this.prepareHistoryRequest(request2, false);
     if (prepared === void 0) return failure2("session-not-found", "The Session was not found.");
-    const { session: session2, beforeSeq, limit, throughSeq, turnWindow: turnWindow2 } = prepared;
+    const { session: session2, beforeSeq, limit: limit2, throughSeq, turnWindow: turnWindow2 } = prepared;
     return wrapHistoryPage(() => {
-      const page = this.historyPage(session2, { beforeSeq, throughSeq, limit, turnWindow: turnWindow2 });
+      const page = this.historyPage(session2, { beforeSeq, throughSeq, limit: limit2, turnWindow: turnWindow2 });
       return success2({ records: page.records, hasMore: page.hasMore, cursor: page.cursor });
     });
   }
@@ -87497,8 +87512,8 @@ var AcpSessionTitles = class {
     this.pending.set(session2.sessionId, controller);
     const deadline = this.backend === "opencode" ? setTimeout(() => controller.abort(), 2e4) : void 0;
     try {
-      for (const delay2 of this.backend === "opencode" ? [0, 1e3, 3e3, 6e3, 9e3] : [0]) {
-        if (delay2) await waitForTitle(delay2, signal);
+      for (const delay3 of this.backend === "opencode" ? [0, 1e3, 3e3, 6e3, 9e3] : [0]) {
+        if (delay3) await waitForTitle(delay3, signal);
         if (signal.aborted || this.closed || session2.titleOverridden) return;
         const previous = session2.title;
         try {
@@ -87523,14 +87538,14 @@ var AcpSessionTitles = class {
     this.pending.clear();
   }
 };
-function waitForTitle(delay2, signal) {
+function waitForTitle(delay3, signal) {
   return new Promise((resolve13) => {
     const finish = () => {
       clearTimeout(timer2);
       signal.removeEventListener("abort", finish);
       resolve13();
     };
-    const timer2 = setTimeout(finish, delay2);
+    const timer2 = setTimeout(finish, delay3);
     signal.addEventListener("abort", finish, { once: true });
     if (signal.aborted) finish();
   });
@@ -87734,9 +87749,9 @@ var AcpWorkspaceSessions = class {
     const workspaceId = string4(request2.workspaceId);
     const allowedWorkspace = workspaceId !== void 0 ? this.ctx.workspaceById.get(workspaceId) : void 0;
     const allowedIds = allowedWorkspace !== void 0 ? new Set(allowedWorkspace.sessionIds) : void 0;
-    const limit = optionalPositiveInteger(request2.limit) ?? 30;
+    const limit2 = optionalPositiveInteger(request2.limit) ?? 30;
     const matched = [...this.ctx.sessions.values()].filter((s) => !this.ctx.archivedSessionIds.has(s.sessionId) && (allowedIds === void 0 || allowedIds.has(s.sessionId)) && matchesSessionQuery(s, query)).sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId));
-    const slice = matched.slice(0, limit).map((session2) => this.sessionSummary(session2, session2.projectionSeq ?? -1));
+    const slice = matched.slice(0, limit2).map((session2) => this.sessionSummary(session2, session2.projectionSeq ?? -1));
     return { items: slice, hasMore: matched.length > slice.length };
   }
   async forkSession(request2, signal) {
@@ -88427,6 +88442,36 @@ var ClientCodexStreams = class {
 };
 
 // packages/plugin/src/preferred-connection.ts
+async function connectPrivateTurn(create, signal) {
+  const budget = new AbortController();
+  const timer2 = setTimeout(() => budget.abort(), 4500);
+  const attemptSignal = signal === void 0 ? budget.signal : AbortSignal.any([signal, budget.signal]);
+  let transport;
+  let selected = false;
+  try {
+    signal?.throwIfAborted();
+    transport = create({ signal: attemptSignal, failOnWebRtcFallback: true, negotiateTimeoutMs: 3e3 });
+    await transport.connect();
+    signal?.throwIfAborted();
+    selected = transport.getStats().mode === "TURN";
+    return selected ? transport : void 0;
+  } catch (error62) {
+    signal?.throwIfAborted();
+    const code = error62 instanceof Error && "code" in error62 ? error62.code : void 0;
+    if (!budget.signal.aborted && ![
+      "CAPABILITY_NOT_SUPPORTED",
+      "RTC_NEGOTIATION_FAILED",
+      "TRANSPORT_SETUP_FAILED",
+      "TRANSPORT_CLOSED",
+      "CONNECTION_FAILED"
+    ].includes(String(code))) throw error62;
+    if (error62 instanceof Error && "rediscoverGateway" in error62 && error62.rediscoverGateway === true) throw error62;
+    return void 0;
+  } finally {
+    clearTimeout(timer2);
+    if (!selected) await transport?.close();
+  }
+}
 async function connectPreferredTransport(create, signal) {
   const lifetime2 = new AbortController();
   const cancel = () => lifetime2.abort();
@@ -88703,6 +88748,162 @@ function warnIfNoStunIceServer(logger2, iceServers, fields = {}) {
   return true;
 }
 
+// packages/plugin/src/private-turn.ts
+import { readFileSync } from "node:fs";
+import { createConnection, isIPv4 } from "node:net";
+function privateTurnPreferences() {
+  return ["relay", "turn"];
+}
+var configSchema2 = external_exports.object({
+  peerDeviceId: external_exports.string().min(1).max(256),
+  url: external_exports.string().max(128),
+  username: external_exports.string().min(1).max(256),
+  credential: external_exports.string().min(1).max(256)
+}).strict();
+var configuredPrivateTurn = readPrivateTurn();
+function privateTurnForPeer(peerDeviceId) {
+  return configuredPrivateTurn?.peerDeviceId === peerDeviceId ? configuredPrivateTurn : void 0;
+}
+function readPrivateTurn() {
+  try {
+    const path = new URL("./private-turn.json", import.meta.url);
+    const config2 = configSchema2.parse(JSON.parse(readFileSync(path, "utf8")));
+    const match = /^turn:([\d.]+):(\d{1,5})\?transport=tcp$/.exec(config2.url);
+    if (match === null) return void 0;
+    const host = match[1];
+    const port = Number(match[2]);
+    if (!isIPv4(host) || !isPrivateTurnAddress(host) || port < 1 || port > 65535) return void 0;
+    return {
+      peerDeviceId: config2.peerDeviceId,
+      host,
+      port,
+      server: { urls: config2.url, username: config2.username, credential: config2.credential }
+    };
+  } catch {
+    return void 0;
+  }
+}
+function isPrivateTurnAddress(host) {
+  const [a, b = 0] = host.split(".").map(Number);
+  return host === "127.0.0.1" || a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168;
+}
+function privateTurnReachable({ host, port }, signal) {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve13) => {
+    const socket = createConnection({ host, port, timeout: 500 });
+    const abort = () => finish(false);
+    const finish = (reachable) => {
+      signal?.removeEventListener("abort", abort);
+      socket.destroy();
+      resolve13(reachable);
+    };
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+    socket.once("timeout", () => finish(false));
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+// packages/plugin/src/client-reconnect.ts
+var ClientReconnect = class {
+  constructor(config2) {
+    this.config = config2;
+  }
+  pending;
+  cancel() {
+    this.pending?.abort();
+    this.pending = void 0;
+  }
+  start(connect4, error62, preferPrivateTurn = false) {
+    this.cancel();
+    const retired = error62 !== void 0 && "code" in error62 && error62.code === "CONNECTION_NOT_FOUND";
+    if (!this.config.enabled || !retired && !canReconnect(error62)) return;
+    const pending = new AbortController();
+    this.pending = pending;
+    void this.run(connect4, pending, preferPrivateTurn).finally(() => {
+      if (this.pending === pending) this.pending = void 0;
+    });
+  }
+  async run(connect4, pending, preferPrivateTurn) {
+    let delayCap = preferPrivateTurn ? 1e3 : this.config.maxDelayMs;
+    while (!pending.signal.aborted) {
+      const delay3 = Math.random() * delayCap;
+      delayCap = this.config.maxDelayMs;
+      await new Promise((resolve13) => {
+        const finish = () => {
+          clearTimeout(timer2);
+          pending.signal.removeEventListener("abort", finish);
+          resolve13();
+        };
+        const timer2 = setTimeout(finish, delay3);
+        pending.signal.addEventListener("abort", finish, { once: true });
+      });
+      if (pending.signal.aborted) return;
+      try {
+        await connect4(pending.signal);
+        return;
+      } catch (error62) {
+        if (!canReconnect(error62)) return;
+      }
+    }
+  }
+};
+function canReconnect(error62) {
+  if (typeof error62 !== "object" || error62 === null) return true;
+  const failure4 = error62;
+  if (failure4.code !== void 0 && ![
+    "HOST_OFFLINE",
+    "CONNECTION_FAILED",
+    "CONNECTION_NOT_FOUND",
+    "RPC_TIMEOUT",
+    // A failed dial clears the cached gateway. Retry discovery on the next backoff.
+    "TRANSPORT_SETUP_FAILED",
+    "TRANSPORT_CLOSED",
+    "P2P_FAILED",
+    "TURN_UNAVAILABLE",
+    "RELAY_UNAVAILABLE",
+    "RATE_LIMITED",
+    "SLOW_CONSUMER",
+    "INTERNAL_ERROR"
+  ].includes(String(failure4.code))) return false;
+  return failure4.retryable !== false;
+}
+function monitorPeerChannel(client, onUnresponsive, { intervalMs, timeoutMs } = { intervalMs: 1e4, timeoutMs: 5e3 }) {
+  const lifetime2 = new AbortController();
+  let timer2;
+  let misses = 0;
+  const stop = () => {
+    clearTimeout(timer2);
+    lifetime2.abort();
+    unsubscribe();
+  };
+  const unsubscribe = client.onClose(stop);
+  async function probe() {
+    try {
+      await client.rpc("harness.transport.describe", {}, lifetime2.signal, { timeoutMs });
+      misses = 0;
+    } catch (error62) {
+      if (lifetime2.signal.aborted) return;
+      if (error62 instanceof Error && "code" in error62 && error62.code === "RPC_TIMEOUT") misses += 1;
+      else misses = 0;
+    }
+    if (lifetime2.signal.aborted) return;
+    if (misses >= 2) {
+      stop();
+      onUnresponsive();
+      return;
+    }
+    schedule();
+  }
+  function schedule() {
+    timer2 = setTimeout(() => {
+      void probe();
+    }, intervalMs);
+    timer2.unref();
+  }
+  schedule();
+}
+
 // packages/plugin/src/client-connection.ts
 var ClientConnection = class {
   constructor(context) {
@@ -88777,7 +88978,8 @@ var ClientConnection = class {
       const credentials = await this.context.server.authenticate(identity3);
       signal?.throwIfAborted();
       const rtcFactory = this.context.config.forceRelay ? void 0 : await this.context.rtcFactoryProvider({ logger: this.context.logger, routeTargets: [gatewayBaseUrl] }).catch(() => void 0);
-      if (!this.context.config.forceRelay && rtcFactory === void 0) {
+      const privateTurn = this.context.config.forceRelay ? void 0 : privateTurnForPeer(targetDeviceId);
+      if (!this.context.config.forceRelay && rtcFactory === void 0 && privateTurn === void 0) {
         this.context.logger.warn("remote Harness WebRTC backend unavailable; using relay", {
           targetDeviceId: shortId(target3.deviceId)
         });
@@ -88794,9 +88996,10 @@ var ClientConnection = class {
           refreshAccessToken: async () => (await this.context.server.authenticate(identity3)).accessToken,
           targetDeviceId,
           forceRelay: this.context.config.forceRelay || attempt === "relay",
-          preferredTransports: preferredTransportsForAttempt(attempt),
+          preferredTransports: attempt === "private-turn" ? privateTurnPreferences() : preferredTransportsForAttempt(attempt),
           ...rtcFactory === void 0 || attempt === "relay" ? {} : { rtcFactory },
           fetchIceServers: async (connectionId) => {
+            if (attempt === "private-turn") return [privateTurn.server];
             let fetched;
             try {
               fetched = await this.context.server.turnCredentials(connectionId, gatewayBaseUrl);
@@ -88826,7 +89029,7 @@ var ClientConnection = class {
             this.context.onGatewayParallelConnections?.(gatewayBaseUrl, info.parallelConnections);
           },
           onWebRtcFallback: (error62, diagnostics) => {
-            this.context.logger.warn(attempt === "direct" ? "remote Harness direct WebRTC failed; trying TURN" : "remote Harness TURN WebRTC failed; using relay", {
+            this.context.logger.warn(attempt === "direct" ? "remote Harness direct WebRTC failed; trying TURN" : attempt === "private-turn" ? "remote Harness private TURN negotiation failed" : "remote Harness TURN WebRTC failed; using relay", {
               targetDeviceId: shortId(target3.deviceId),
               attempt,
               reasonCode: rtcFailureCode(error62)
@@ -88848,7 +89051,12 @@ var ClientConnection = class {
       let transport;
       try {
         signal?.throwIfAborted();
-        if (this.context.config.forceRelay || rtcFactory === void 0) {
+        if (privateTurn !== void 0) {
+          const preferred = rtcFactory !== void 0 && await privateTurnReachable(privateTurn, signal) ? await connectPrivateTurn((hooks) => createTransport("private-turn", hooks), signal) : void 0;
+          signal?.throwIfAborted();
+          if (preferred === void 0) throw new ClientModeError("TURN_UNAVAILABLE", "The configured private TURN is not reachable.", true);
+          transport = preferred;
+        } else if (this.context.config.forceRelay || rtcFactory === void 0) {
           transport = createTransport("relay", { signal });
           await transport.connect();
         } else {
@@ -88871,6 +89079,15 @@ var ClientConnection = class {
       invalidateGateway = void 0;
       const connectedClient = client;
       const connectedTransport = transport;
+      monitorPeerChannel(connectedClient, () => {
+        forgetRoute();
+        this.context.logger.warn("remote Harness data channel stopped responding; reconnecting", {
+          targetDeviceId: shortId(targetDeviceId),
+          transport: connectedClient.getStats().mode,
+          ...privateTurn === void 0 ? {} : { route: "private-turn" }
+        });
+        void connectedTransport.close();
+      }, privateTurn === void 0 ? void 0 : { intervalMs: 2500, timeoutMs: 2500 });
       const connectedPreference = transportPreferenceForMode(connectedClient.getStats().mode);
       publishProgress(
         "connected",
@@ -88880,6 +89097,7 @@ var ClientConnection = class {
       this.context.logger.info("remote Harness transport ready", {
         targetDeviceId: shortId(target3.deviceId),
         transport: connectedClient.getStats().mode,
+        ...privateTurn === void 0 ? {} : { route: "private-turn" },
         ...connectionDetails === void 0 ? {} : {
           preferredTransports: connectionDetails.preferredTransports,
           negotiatedCapabilities: connectionDetails.negotiatedCapabilities,
@@ -88964,68 +89182,6 @@ var ClientConnection = class {
     });
   }
 };
-
-// packages/plugin/src/client-reconnect.ts
-var ClientReconnect = class {
-  constructor(config2) {
-    this.config = config2;
-  }
-  pending;
-  cancel() {
-    this.pending?.abort();
-    this.pending = void 0;
-  }
-  start(connect4, error62) {
-    this.cancel();
-    if (!this.config.enabled || !canReconnect(error62)) return;
-    const pending = new AbortController();
-    this.pending = pending;
-    void this.run(connect4, pending).finally(() => {
-      if (this.pending === pending) this.pending = void 0;
-    });
-  }
-  async run(connect4, pending) {
-    while (!pending.signal.aborted) {
-      const delay2 = Math.random() * this.config.maxDelayMs;
-      await new Promise((resolve13) => {
-        const finish = () => {
-          clearTimeout(timer2);
-          pending.signal.removeEventListener("abort", finish);
-          resolve13();
-        };
-        const timer2 = setTimeout(finish, delay2);
-        pending.signal.addEventListener("abort", finish, { once: true });
-      });
-      if (pending.signal.aborted) return;
-      try {
-        await connect4(pending.signal);
-        return;
-      } catch (error62) {
-        if (!canReconnect(error62)) return;
-      }
-    }
-  }
-};
-function canReconnect(error62) {
-  if (typeof error62 !== "object" || error62 === null) return true;
-  const failure4 = error62;
-  if (failure4.code !== void 0 && ![
-    "HOST_OFFLINE",
-    "CONNECTION_FAILED",
-    "CONNECTION_NOT_FOUND",
-    "RPC_TIMEOUT",
-    // A failed dial clears the cached gateway. Retry discovery on the next backoff.
-    "TRANSPORT_SETUP_FAILED",
-    "TRANSPORT_CLOSED",
-    "P2P_FAILED",
-    "TURN_UNAVAILABLE",
-    "RELAY_UNAVAILABLE",
-    "RATE_LIMITED",
-    "SLOW_CONSUMER",
-    "INTERNAL_ERROR"
-  ].includes(String(failure4.code))) return false;
-  return failure4.retryable !== false;
-}
 
 // packages/plugin/src/acp/method-policy.ts
 var id2 = external_exports.string().min(1).max(256);
@@ -90395,6 +90551,13 @@ function buildWorkspaceHandlers(context) {
 }
 function buildCodexHandlers(context) {
   return [
+    ["codex.session.delete", (payload, signal) => {
+      const value = record4(payload);
+      if (typeof value.targetDeviceId !== "string" || typeof value.sessionId !== "string" || !value.sessionId.startsWith("codex:")) {
+        throw new ClientModeError("INVALID_MESSAGE", "A Host and CodeX session are required.");
+      }
+      return context.deleteCodexSession(value.targetDeviceId, value.sessionId, signal);
+    }],
     ["codex.workspaces.list", (payload, signal) => {
       const value = record4(payload);
       if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
@@ -90413,6 +90576,14 @@ function buildCodexHandlers(context) {
         throw new ClientModeError("INVALID_MESSAGE", "A Host and CodeX project directory are required.");
       }
       return context.createCodexWorkspace(value.targetDeviceId, value.path, signal);
+    }],
+    ["codex.weeklyQuota", (payload, signal) => {
+      const { targetDeviceId } = record4(payload);
+      const remote = context.activeCodexRemote();
+      if (typeof targetDeviceId !== "string" || remote?.target.deviceId !== targetDeviceId) {
+        throw new ClientModeError("CANCELLED", "The CodeX Host changed.");
+      }
+      return new CodexRemoteClient(remote.client).request("account/rateLimits/read", {}, signal);
     }],
     ["codex.call", (payload, signal) => {
       const value = record4(payload);
@@ -90589,6 +90760,9 @@ function remoteWorkspaceTitle(path) {
   return normalized.split(/[\\/]+/u).filter(Boolean).at(-1) ?? path;
 }
 
+// packages/plugin/src/codex/virtual-harness.ts
+import { setTimeout as delay } from "node:timers/promises";
+
 // packages/plugin/src/codex/permissions.ts
 function codexPermissionPresetFromResponse(value) {
   const root2 = record7(value);
@@ -90606,35 +90780,6 @@ function codexPermissionPresetFromResponse(value) {
 }
 function record7(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-
-// packages/plugin/src/codex/thread-pages.ts
-var MAX_THREAD_PAGES = 256;
-async function* codexThreadPages(request2) {
-  const seen = /* @__PURE__ */ new Set();
-  let cursor3;
-  for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
-    const result = await request2({
-      limit: 100,
-      modelProviders: [],
-      sortKey: "updated_at",
-      sortDirection: "desc",
-      archived: false,
-      ...cursor3 === void 0 ? {} : { cursor: cursor3 }
-    });
-    if (!isRecord6(result) || !Array.isArray(result.data)) {
-      throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread list.");
-    }
-    cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
-    if (cursor3 !== void 0) {
-      if (seen.has(cursor3) || page + 1 === MAX_THREAD_PAGES) {
-        throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an incomplete thread list.");
-      }
-      seen.add(cursor3);
-    }
-    yield result.data.filter(isRecord6);
-    if (cursor3 === void 0) return;
-  }
 }
 
 // packages/plugin/src/codex/virtual-values.ts
@@ -90690,6 +90835,67 @@ function errorCode(error62) {
   return "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
 }
 
+// packages/plugin/src/codex/weekly-quota.ts
+var WEEK_MINUTES = 7 * 24 * 60;
+function projectCodexWeeklyQuota(response) {
+  const result = record5(response);
+  const byLimitId = record5(result.rateLimitsByLimitId);
+  for (const source of [record5(result.rateLimits), record5(byLimitId.codex)]) {
+    for (const value of [source.primary, source.secondary]) {
+      const window2 = record5(value);
+      if (window2.windowDurationMins !== WEEK_MINUTES || typeof window2.usedPercent !== "number" || !Number.isInteger(window2.usedPercent) || window2.usedPercent < 0) continue;
+      const resetsAt = typeof window2.resetsAt === "number" && Number.isSafeInteger(window2.resetsAt) && window2.resetsAt > 0 && window2.resetsAt < 864e10 ? window2.resetsAt : null;
+      return { weeklyQuota: { windowDurationMins: WEEK_MINUTES, usedPercent: Math.min(100, window2.usedPercent), resetsAt } };
+    }
+  }
+  return { weeklyQuota: null };
+}
+var resetClock = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZoneName: "shortOffset",
+  hourCycle: "h23"
+});
+function formatCodexWeeklyQuota(value) {
+  const quota = record5(record5(value).weeklyQuota);
+  if (typeof quota.usedPercent !== "number") return "Codex \u5F53\u524D\u672A\u8FD4\u56DE\u5468\u989D\u5EA6\u3002";
+  const reset = typeof quota.resetsAt === "number" ? resetClock.format(new Date(quota.resetsAt * 1e3)) : "\u5F85\u4E3B\u673A\u8FD4\u56DE";
+  return `Codex \u5468\u989D\u5EA6\u5269\u4F59 ${100 - quota.usedPercent}%\uFF08\u5DF2\u7528 ${quota.usedPercent}%\uFF09
+\u91CD\u7F6E\u65F6\u95F4 ${reset}`;
+}
+
+// packages/plugin/src/codex/thread-pages.ts
+var MAX_THREAD_PAGES = 256;
+async function* codexThreadPages(request2) {
+  const seen = /* @__PURE__ */ new Set();
+  let cursor3;
+  for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
+    const result = await request2({
+      limit: 100,
+      modelProviders: [],
+      sortKey: "updated_at",
+      sortDirection: "desc",
+      archived: false,
+      ...cursor3 === void 0 ? {} : { cursor: cursor3 }
+    });
+    if (!isRecord6(result) || !Array.isArray(result.data)) {
+      throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread list.");
+    }
+    cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
+    if (cursor3 !== void 0) {
+      if (seen.has(cursor3) || page + 1 === MAX_THREAD_PAGES) {
+        throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an incomplete thread list.");
+      }
+      seen.add(cursor3);
+    }
+    yield result.data.filter(isRecord6);
+    if (cursor3 === void 0) return;
+  }
+}
+
 // packages/plugin/src/codex/virtual-catalog.ts
 var CODEX_WORKSPACE_PREFIX = "codex-workspace:";
 var CODEX_PROVIDER = "codex";
@@ -90702,22 +90908,38 @@ function codexProjectWorkspaceId(projectId) {
 async function discoverCodexVirtualWorkspaces(client, signal) {
   return (await loadCatalog(client, signal)).workspaces;
 }
-async function loadCatalog(client, signal, pendingThreads) {
+async function loadCatalog(client, signal, pendingThreads, blankThreads) {
   const [projectsResult, threads] = await Promise.all([
     loadCodexProjects(client, signal),
     loadCodexThreads(client, signal)
   ]);
   let projects = projectsResult;
   if (pendingThreads !== void 0) {
-    const listedIds = new Set(threads.map((thread) => string4(thread.id)).filter((id7) => id7 !== void 0));
+    const listedIndices = new Map(threads.map((thread, index) => [string4(thread.id), index]));
+    const missing = [];
     for (const [threadId, thread] of pendingThreads) {
-      if (listedIds.has(threadId)) pendingThreads.delete(threadId);
-      else threads.unshift(thread);
+      const index = listedIndices.get(threadId);
+      if (index === void 0) {
+        missing.unshift(thread);
+      } else if (blankThreads?.has(threadId)) {
+        const listed = threads[index];
+        const projectId = string4(thread.projectId);
+        threads[index] = {
+          ...thread,
+          ...listed,
+          cwd: thread.cwd ?? listed.cwd,
+          ...projectId === void 0 ? {} : { projectId }
+        };
+      } else {
+        pendingThreads.delete(threadId);
+      }
     }
+    threads.unshift(...missing);
   }
   if (projects.length === 0) {
     projects = deriveCodexCwdWorkspaces(threads).map((workspace2) => ({
       id: workspace2.id,
+      derived: true,
       name: workspace2.name,
       roots: [{ path: workspace2.path }],
       position: workspace2.position,
@@ -90845,6 +91067,13 @@ function nativeWorkspace2(view) {
 function nativeVisibleWorkspaces(catalog, selectedWorkspaceId) {
   return catalog.workspaces.filter((workspace2) => workspace2.sessionIds.length > 0 || workspace2.workspaceId === selectedWorkspaceId);
 }
+function nativeWorkspaceBaseline(catalog, selectedWorkspaceId) {
+  return {
+    items: nativeVisibleWorkspaces(catalog, selectedWorkspaceId).map(nativeWorkspace2),
+    archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id),
+    pinnedSessionIds: []
+  };
+}
 function projectWorkspace(project2) {
   const root2 = project2.roots[0];
   return {
@@ -90907,8 +91136,8 @@ function normalizePathForCompare(path) {
 function modelSelection() {
   return { provider: CODEX_PROVIDER, model: CODEX_MODEL };
 }
-function modelSelectionProjection(selection) {
-  return { lastUsed: selection, next: selection };
+function modelSelectionProjection(next, lastUsed = next) {
+  return { lastUsed, next };
 }
 function modelCatalog2(directory) {
   return {
@@ -90933,7 +91162,8 @@ function reasoningEffortName(effort) {
     high: "High",
     xhigh: "Extra High",
     max: "Max",
-    ultra: "Ultra"
+    ultra: "Ultra",
+    persistent: "Persistent"
   };
   return names[effort] ?? effort;
 }
@@ -90956,6 +91186,7 @@ function isProjectListUnsupported(error62) {
 }
 
 // packages/plugin/src/codex/codex-image-codec.ts
+import { createHash } from "node:crypto";
 var CODEX_IMAGE_MEDIA_TYPES2 = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 var CODEX_IMAGE_ATTACHMENT_PREFIX = "codex-image:";
 var MAX_CODEX_IMAGE_BASE64 = 288 * 1024 * 1024;
@@ -91001,6 +91232,14 @@ function contentBlocks(value, attachmentSeed) {
     if (text !== void 0) blocks.push({ type: block.type === "reasoning" ? "reasoning" : "text", text });
   }
   return blocks;
+}
+function promptDigest(content) {
+  const hash3 = createHash("sha256");
+  for (const block of contentBlocks(content, "")) {
+    const payload = block.type === "image" ? string5(block.data) ?? "" : string5(block.text) ?? "";
+    hash3.update(`${block.type}:${block.mediaType ?? ""}:${payload.length}:`).update(payload);
+  }
+  return hash3.digest("hex");
 }
 function imageContentBlock(block, attachmentSeed, index) {
   if (!isImageContent2(block)) return void 0;
@@ -91228,7 +91467,7 @@ function codexPromptInput(content) {
   }
   return input4;
 }
-function codexPermissionsProjection(preset) {
+function codexPermissionsProjection(preset, lastConfirmed) {
   return {
     options: [
       {
@@ -91242,7 +91481,8 @@ function codexPermissionsProjection(preset) {
         description: "Full Host file access without approval prompts for subsequent turns in this virtual Session."
       }
     ],
-    currentValue: preset ?? "Host settings (not reported)"
+    currentValue: preset ?? lastConfirmed ?? "Host settings (not reported)",
+    ...preset === void 0 && lastConfirmed !== void 0 ? { lastConfirmedValue: lastConfirmed } : {}
   };
 }
 function codexImageLimitsProjection() {
@@ -91291,17 +91531,14 @@ var CodexEventCarrier = class {
     this.context = context;
   }
   async workspaceFollow(signal) {
-    const queue = new AsyncValueQueue(signal);
-    this.context.workspaceStreams.add(queue);
     const catalog = await this.context.refreshCatalog(signal);
+    signal.throwIfAborted();
+    const queue = new AsyncValueQueue(signal);
     queue.push({
       type: "baseline",
-      value: {
-        items: nativeVisibleWorkspaces(catalog, this.context.selectedWorkspaceId).map(nativeWorkspace2),
-        archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id),
-        pinnedSessionIds: []
-      }
+      value: nativeWorkspaceBaseline(catalog, this.context.selectedWorkspaceId)
     });
+    this.context.workspaceStreams.add(queue);
     return queue.iterate(() => this.context.workspaceStreams.delete(queue));
   }
   async sessionControl(signal) {
@@ -91317,11 +91554,12 @@ var CodexEventCarrier = class {
     return emptyVirtualJobStream(endpoint, signal);
   }
   async remoteEvents(signal) {
+    const home = (await this.context.currentCatalog(signal)).workspaces[0]?.path ?? "/";
+    signal.throwIfAborted();
     const queue = new AsyncValueQueue(signal);
     const clientId = `codex-events:${this.context.host.deviceId}:${Date.now().toString(36)}`;
-    this.context.eventStreams.set(clientId, queue);
-    const home = (await this.context.currentCatalog(signal)).workspaces[0]?.path ?? "/";
     queue.push({ type: "ready", clientId, host: { home } });
+    this.context.eventStreams.set(clientId, queue);
     return queue.iterate(() => this.context.eventStreams.delete(clientId));
   }
   emitRemoteEvent(event2, args) {
@@ -91354,7 +91592,7 @@ function turnEndReason(turn) {
     return { kind: "error", error: projectTurnError(turn.error) };
   }
   if (turn.status === "interrupted" || turn.status === "cancelled" || turn.status === "canceled" || turn.status === "aborted") {
-    return { kind: "interrupted" };
+    return { kind: "aborted", reason: { kind: "legacy" } };
   }
   return { kind: "completed" };
 }
@@ -91373,7 +91611,11 @@ function projectTurnError(error62) {
 
 // packages/plugin/src/codex/virtual-history.ts
 var MAX_LIVE_TOOL_OUTPUT = 128 * 1024;
+var MAX_FILE_CHANGE_RESULT = 8 * 1024;
 var CODEX_PAGE_ENVELOPE_HEADROOM_BYTES = 2048;
+function endsCodexAssistantStep(item) {
+  return item.type === "agentMessage" && (item.phase === "commentary" || item.phase === "final_answer");
+}
 function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legacy", cacheToolImages) {
   const entries = [];
   let seq = 0;
@@ -91410,8 +91652,9 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     const turnActive = isActiveCodexTurn(turn);
     const nativeTurnId = typeof turn.id === "string" && turn.id.length > 0 ? turn.id : void 0;
     const time3 = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now();
+    let step = 1;
     append("turn/start", { turn: turnNumber, ...nativeTurnId === void 0 ? {} : { nativeTurnId } }, time3);
-    append("step/start", { turn: turnNumber, step: 1 }, time3);
+    append("step/start", { turn: turnNumber, step }, time3);
     for (let itemIndex = 0; itemIndex < turnItems.length; itemIndex += 1) {
       const item = turnItems[itemIndex];
       let toolCallSeq;
@@ -91424,7 +91667,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
       for (const event2 of itemEvents(
         item,
         turnNumber,
-        1,
+        step,
         void 0,
         selection,
         sessionId,
@@ -91447,10 +91690,15 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
         );
         if (event2.type === "tool/call") toolCallSeq = eventSeq;
       }
+      if (endsCodexAssistantStep(item)) {
+        const boundary = normalizeTime(item.createdAt) || time3;
+        append("step/end", { turn: turnNumber, step }, boundary);
+        append("step/start", { turn: turnNumber, step: ++step }, boundary);
+      }
     }
     finalReply?.push(...toolImages);
     if (turnActive) continue;
-    append("step/end", { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
+    append("step/end", { turn: turnNumber, step }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
     append("turn/end", {
       turn: turnNumber,
       ...nativeTurnId === void 0 ? {} : { nativeTurnId },
@@ -91458,12 +91706,14 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
   }
   const projected = projectCodexThread(thread);
+  const title = projected?.title?.trim() || projected?.preview?.trim();
   return {
     header: {
       version: sessionGeneration === "v3" ? 3 : 1,
       id: sessionId,
       createdAt: projected?.createdAt ?? Date.now(),
       ...projected?.cwd === void 0 ? {} : { cwd: projected.cwd },
+      ...title ? { title: title.slice(0, 256) } : {},
       ...projected?.model === void 0 ? {} : { model: projected.model },
       ...projected?.reasoningEffort === void 0 ? {} : { reasoningEffort: projected.reasoningEffort },
       ...sessionGeneration === "v3" ? { isSeeded: false } : {}
@@ -91588,6 +91838,8 @@ function itemEvents(item, turn, step, requestId2, selection = modelSelection(), 
     data: {
       turn,
       step,
+      ...endsCodexAssistantStep(item) ? { codexAssistantPhase: item.phase } : {},
+      ...type === "reasoning" ? { codexReasoningSummary: itemText2({ content: item.summary }) ?? "" } : {},
       message: {
         id: id7,
         role: "assistant",
@@ -91687,7 +91939,7 @@ function toolEventName(type) {
   return `codex.${type}`;
 }
 function toolResultText(item, type, text) {
-  if (type === "fileChange") return fileChangeSummary(item);
+  if (type === "fileChange") return fileChangeResult(item);
   if (type === "webSearch") {
     const count = array2(item.results).length;
     return count === 0 ? "Web search completed." : `Web search returned ${count} result${count === 1 ? "" : "s"}.`;
@@ -91833,22 +92085,28 @@ function toolArguments(item) {
   if (item.type === "contextCompaction") return {};
   return { name: item.name ?? item.tool ?? item.type ?? "tool", arguments: item.arguments ?? item.input ?? {} };
 }
-function fileChangeSummary(item) {
-  const changes = array2(item.changes).map((value) => {
+function fileChangeResult(item) {
+  const changes = array2(item.changes).slice(0, 40).map((value) => {
     const change = record5(value);
     const path = string4(change.path);
     const kind = typeof change.kind === "string" ? change.kind : string4(record5(change.kind).type);
-    return [kind, path].filter((part) => part !== void 0 && part.length > 0).join(" ");
+    const heading = [kind, path].filter((part) => part !== void 0 && part.length > 0).join(" ");
+    const diff = string4(change.diff)?.slice(0, MAX_FILE_CHANGE_RESULT + 1);
+    return diff?.trim() ? `${heading}
+${diff}` : heading;
   }).filter(Boolean);
-  return changes.length === 0 ? "File changes completed." : changes.join("\n");
+  const result = changes.join("\n\n") || "File changes completed.";
+  const notice = "\n\u2026 diff truncated \u2026";
+  return result.length <= MAX_FILE_CHANGE_RESULT ? result : result.slice(0, MAX_FILE_CHANGE_RESULT - notice.length) + notice;
 }
 function sanitizedFileChanges(value) {
-  return array2(value).flatMap((raw) => {
+  return array2(value).slice(0, 40).flatMap((raw) => {
     const change = record5(raw);
     const path = string4(change.path);
     if (path === void 0) return [];
     const kind = typeof change.kind === "string" ? change.kind : string4(record5(change.kind).type);
-    return [{ path, ...kind === void 0 ? {} : { kind } }];
+    const diff = string4(change.diff)?.slice(0, MAX_FILE_CHANGE_RESULT + 1);
+    return [{ path, ...kind === void 0 ? {} : { kind }, ...diff === void 0 ? {} : { diff } }];
   });
 }
 function appendBoundedText(current, delta) {
@@ -91907,14 +92165,63 @@ function usageProjectionValues(state2) {
 }
 
 // packages/plugin/src/codex/virtual-live.ts
+var MAX_OPENING_BACKFILL_PAGES = 3;
+var MAX_OPENING_HISTORY_BYTES = 1024 * 1024;
+function hasOpeningTranscript(history2, minimumTurns) {
+  if (minimumTurns > 1 && history2.records.filter(({ event: event2 }) => event2.type === "turn/start").length < minimumTurns) {
+    return false;
+  }
+  const stepStarts = /* @__PURE__ */ new Set();
+  return history2.records.some(({ event: event2 }) => {
+    const data2 = record5(event2.data);
+    if (event2.type === "step/start") {
+      stepStarts.add(`${data2.turn}:${data2.step}`);
+      return false;
+    }
+    if (event2.type !== "user/message" && event2.type !== "assistant/message") return false;
+    if (event2.type === "assistant/message" && !stepStarts.has(`${data2.turn}:${data2.step}`)) return false;
+    const message = event2.type === "user/message" ? data2 : record5(data2.message);
+    return array2(message.content).map(record5).some(
+      (block) => block.type === "text" ? Boolean(string4(block.text)?.trim()) : block.type === "image" || block.type === "file"
+    );
+  });
+}
 var CodexLiveProjection = class {
   constructor(context) {
     this.context = context;
   }
+  steers = /* @__PURE__ */ new Map();
+  async steer(sessionId, turnId, input4, requestId2, signal) {
+    const request2 = { sessionId, turnId, digest: promptDigest(input4) };
+    if (requestId2) {
+      if (this.steers.size >= 128) this.steers.delete(this.steers.keys().next().value);
+      this.steers.set(requestId2, request2);
+    }
+    try {
+      await this.context.client.request("turn/steer", { threadId: nativeThreadId(sessionId), expectedTurnId: turnId, input: input4 }, signal);
+    } catch (error62) {
+      if (requestId2 && this.steers.get(requestId2) === request2) this.steers.delete(requestId2);
+      throw error62;
+    }
+  }
+  steerRequestId(follow, item, itemId) {
+    const candidates = [...this.steers].filter(([, request2]) => request2.sessionId === follow.sessionId && request2.turnId === follow.activeTurnId);
+    if (!candidates.length) return void 0;
+    const observed = candidates.find(([, request2]) => request2.itemId === itemId);
+    if (observed) return observed[0];
+    const digest = promptDigest(item.content ?? item.input ?? item.text);
+    const matched = candidates.find(([, request2]) => request2.itemId === void 0 && request2.digest === digest);
+    if (matched) {
+      matched[1].itemId = itemId;
+      this.context.rememberSteerReceipt(follow.threadId, matched[1].turnId, itemId, matched[0]);
+    }
+    return matched?.[0];
+  }
   async sessionFollow(request2, signal) {
     const sessionId = sessionIdFromAddress2(record5(request2.address));
     const threadId = nativeThreadId(sessionId);
-    const historyPromise = this.context.readHistoryPage(threadId, {
+    const sessionGeneration = this.context.sessionGeneration;
+    const historyPromise = this.readOpeningHistory(threadId, {
       maxMessages: optionalPositiveInteger2(request2.maxMessages) ?? optionalPositiveInteger2(request2.limit),
       turnWindow: normalizeVirtualHistoryTurnWindow(request2.turnWindow)
     }, signal).catch((error62) => {
@@ -91938,17 +92245,34 @@ var CodexLiveProjection = class {
     });
     const directoryPromise = this.context.models(signal).catch(() => void 0);
     const [history2, directory] = await Promise.all([historyPromise, directoryPromise]);
-    const queue = new AsyncValueQueue(signal);
+    signal.throwIfAborted();
+    const subscription = new AbortController();
+    const followSignal = AbortSignal.any([signal, subscription.signal]);
+    const queue = new AsyncValueQueue(followSignal);
+    const step = history2.records.reduce((latest, { event: event2 }) => {
+      const data2 = record5(event2.data);
+      return data2.turn === history2.nextTurn ? integer2(data2.step) ?? latest : latest;
+    }, 1);
     const follow = {
       sessionId,
       threadId,
+      sessionGeneration,
       queue,
       nextSeq: history2.cursor + 1,
       turn: history2.nextTurn,
+      step,
       stepOpen: history2.activeTurnId !== void 0,
       goalActive: history2.goalActive,
       startedItems: /* @__PURE__ */ new Set(),
-      completedItems: /* @__PURE__ */ new Set(),
+      completedItems: new Set(history2.records.flatMap(({ event: event2 }) => {
+        const data2 = record5(event2.data);
+        const id7 = event2.type === "user/message" ? string4(data2.id) : event2.type === "assistant/message" && data2.codexAssistantPhase !== void 0 ? string4(record5(data2.message).id) : void 0;
+        return id7 === void 0 ? [] : [id7];
+      })),
+      deliveredUserItems: new Set(history2.records.flatMap(({ event: event2 }) => {
+        const id7 = event2.type === "user/message" ? string4(record5(event2.data).id) : void 0;
+        return id7 === void 0 ? [] : [id7];
+      })),
       streamedBlocks: /* @__PURE__ */ new Map(),
       nextBlockIndex: 0,
       streamActive: false,
@@ -91958,10 +92282,10 @@ var CodexLiveProjection = class {
       liveToolResultSeq: /* @__PURE__ */ new Map(),
       pendingToolImages: [],
       requestId: this.context.pendingRequestIds.get(sessionId),
-      ...history2.activeTurnId === void 0 ? {} : { activeTurnId: history2.activeTurnId }
+      ...history2.activeTurnId === void 0 ? {} : { activeTurnId: history2.activeTurnId },
+      completedTurnId: history2.records.reduce((latest, { event: event2 }) => event2.type === "turn/end" ? string4(record5(event2.data).nativeTurnId) ?? latest : latest, void 0)
     };
-    this.context.follows.add(follow);
-    queue.push({
+    const snapshot2 = {
       type: "snapshot",
       header: history2.header,
       cursor: history2.cursor,
@@ -91970,24 +92294,55 @@ var CodexLiveProjection = class {
       projections: {
         asOfSeq: history2.cursor,
         values: {
-          title: this.context.sessionTitle(sessionId),
+          title: this.context.sessionTitle(sessionId) ?? history2.header.title ?? null,
           sessionListMetadata: { blank: history2.cursor < 0, lastPromptAt: null },
-          modelSelection: modelSelectionProjection(this.context.modelSelection(sessionId, directory)),
-          permissions: codexPermissionsProjection(this.context.permissionSelection(sessionId)),
+          modelSelection: modelSelectionProjection(this.context.modelSelection(sessionId, directory), this.context.selectedModels.get(sessionId)),
+          permissions: this.context.permissionsProjection(sessionId),
           imageLimits: codexImageLimitsProjection(),
           ...usageProjectionValues(this.context.usageState(sessionId))
         }
       },
-      ...this.context.sessionGeneration === "v3" ? { assistantStream: { revision: 0 } } : {}
-    });
+      ...sessionGeneration === "v3" ? { assistantStream: { revision: 0 } } : {}
+    };
+    this.context.follows.add(follow);
+    follow.close = async () => {
+      subscription.abort();
+    };
+    const liveReady = this.openLiveFollow(follow, followSignal);
+    void liveReady.catch(() => void 0);
+    this.context.rememberOpenedSession(sessionId);
+    const follows = this.context.follows;
+    return {
+      async *[Symbol.asyncIterator]() {
+        try {
+          followSignal.throwIfAborted();
+          yield snapshot2;
+          await liveReady;
+          yield* queue;
+        } finally {
+          follows.delete(follow);
+          queue.close();
+          void follow.close?.().catch(() => void 0);
+        }
+      }
+    };
+  }
+  async openLiveFollow(follow, signal) {
     let streamClosedBeforeReady = false;
+    let lastFrameAt = Date.now();
+    let stopStatusChecks = () => {
+    };
     try {
       const stream = await this.context.client.subscribe(
-        threadId,
-        (frame) => this.acceptCodexFrame(follow, frame),
+        follow.threadId,
+        (frame) => {
+          lastFrameAt = Date.now();
+          if (!signal.aborted) this.acceptCodexFrame(follow, frame);
+        },
         signal,
         () => {
           streamClosedBeforeReady = true;
+          stopStatusChecks();
           this.closeFollowAfterRemoteStreamClosed(follow);
         }
       );
@@ -91996,29 +92351,55 @@ var CodexLiveProjection = class {
         signal.throwIfAborted();
         throw new Error(streamClosedBeforeReady ? "The CodeX remote stream closed before ready." : "The CodeX virtual Harness is closed.");
       }
-      follow.close = () => stream.close();
-      if (follow.goalActive) this.context.emitRemoteEvent("api-session/status", [sessionId, true]);
+      const timer2 = setInterval(() => {
+        if (follow.activeTurnId !== void 0 && Date.now() - lastFrameAt >= 1e4) {
+          void this.checkThreadActivity(follow, signal);
+        }
+      }, 15e3);
+      timer2.unref();
+      stopStatusChecks = () => {
+        clearInterval(timer2);
+        signal.removeEventListener("abort", stopStatusChecks);
+      };
+      signal.addEventListener("abort", stopStatusChecks, { once: true });
+      follow.close = () => {
+        stopStatusChecks();
+        return stream.close();
+      };
+      if (follow.activeTurnId !== void 0 || follow.sessionGeneration === "v3") void this.checkThreadActivity(follow, signal);
+      if (follow.goalActive) this.context.emitRemoteEvent("api-session/status", [follow.sessionId, true]);
       void this.context.refreshAndPublishWorkspaces().catch(() => void 0);
     } catch (error62) {
       this.context.follows.delete(follow);
-      queue.close();
+      follow.queue.close();
       throw error62;
     }
-    this.context.rememberOpenedSession(sessionId);
-    return queue.iterate(() => {
-      this.context.follows.delete(follow);
-      void follow.close?.().catch(() => void 0);
-    });
+  }
+  async readOpeningHistory(threadId, options, signal) {
+    let history2 = await this.context.readHistoryPage(threadId, options, signal);
+    const minimumTurns = typeof options.turnWindow === "object" && (options.turnWindow.minTurns ?? 1) > 1 ? 2 : 1;
+    const backfillSignal = AbortSignal.any([signal, AbortSignal.timeout(1500)]);
+    for (let page = 0; page < MAX_OPENING_BACKFILL_PAGES && history2.hasMore && !hasOpeningTranscript(history2, minimumTurns); page += 1) {
+      const beforeSeq = history2.records[0]?.event.seq;
+      if (beforeSeq === void 0 || beforeSeq <= 0) break;
+      const older = await this.context.readHistoryPage(threadId, { ...options, beforeSeq }, backfillSignal).catch(() => void 0);
+      signal.throwIfAborted();
+      if (older?.records.at(-1)?.event.seq !== beforeSeq - 1) break;
+      const combined = { ...history2, records: [...older.records, ...history2.records], hasMore: older.hasMore };
+      if (utf8JsonByteLength(combined) > MAX_OPENING_HISTORY_BYTES) break;
+      history2 = combined;
+    }
+    return history2;
   }
   acceptCodexFrame(follow, frame) {
     const params = record5(frame.params);
+    if (frame.method === "thread/deleted" && params.threadId === follow.threadId) {
+      this.context.forgetDeletedSession(follow.sessionId);
+      return;
+    }
     if (frame.method === "thread/name/updated") {
-      const name2 = string4(params.threadName);
-      if (name2 === void 0) return;
-      const seq = this.context.nextProjectionSeq();
-      this.context.updateThreadName(follow.threadId, name2);
-      const title = name2.trim() === "" ? null : name2.slice(0, 256);
-      this.context.publishProjection(follow.sessionId, "title", title, seq);
+      const name2 = string4(params.threadName) ?? string4(params.name);
+      if (name2 !== void 0) this.publishThreadName(follow, name2);
       return;
     }
     if (frame.method === "thread/settings/updated") {
@@ -92048,6 +92429,8 @@ var CodexLiveProjection = class {
     }
     if (frame.method === "turn/started") {
       const turn = record5(params.turn);
+      const turnId = string4(turn.id);
+      if (turnId !== void 0 && (turnId === follow.activeTurnId || turnId === follow.completedTurnId)) return;
       const turnModel = projectCodexModel(turn);
       if (turnModel.model !== void 0) {
         const selected = {
@@ -92059,23 +92442,25 @@ var CodexLiveProjection = class {
         this.context.publishProjection(
           follow.sessionId,
           "modelSelection",
-          modelSelectionProjection(selected),
+          modelSelectionProjection(this.context.modelSelection(follow.sessionId), selected),
           this.context.nextProjectionSeq()
         );
       }
       this.endAssistantAttempt(follow, { kind: "abandoned" });
       this.resetLiveTurn(follow);
       follow.turn += 1;
-      follow.activeTurnId = string4(turn.id);
+      follow.activeTurnId = turnId;
       follow.requestId = this.context.pendingRequestIds.get(follow.sessionId);
       follow.stepOpen = true;
       this.pushEvent(follow, "turn/start", { turn: follow.turn });
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
+      this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.step });
       this.context.emitRemoteEvent("api-session/status", [follow.sessionId, true]);
       for (const item of array2(turn.items)) this.acceptCompletedItem(follow, record5(item), false);
       return;
     }
     if (frame.method === "item/started" || frame.method === "item/completed") {
+      const turnId = string4(params.turnId);
+      if (turnId !== void 0 && follow.activeTurnId !== void 0 && turnId !== follow.activeTurnId) return;
       const item = record5(params.item);
       const itemId = string4(item.id);
       if (frame.method === "item/started" && itemId !== void 0) {
@@ -92143,12 +92528,12 @@ var CodexLiveProjection = class {
       const item = { ...previous, changes: sanitizedFileChanges(params.changes) };
       follow.liveItems.set(itemId, item);
       this.ensureToolStarted(follow, item);
-      this.emitToolResult(follow, item, fileChangeSummary(item));
+      this.emitToolResult(follow, item, fileChangeResult(item));
       return;
     }
     if (frame.method === "thread/status/changed") {
       const status2 = record5(params.status);
-      if (status2.type === "idle" || status2.type === "systemError") {
+      if (status2.type === "idle" || status2.type === "systemError" || status2.type === "notLoaded") {
         if (follow.activeTurnId !== void 0) {
           void this.recoverTerminalTurn(follow, follow.activeTurnId);
         } else {
@@ -92167,8 +92552,13 @@ var CodexLiveProjection = class {
         ...previous?.reasoningEffort === void 0 ? {} : { reasoningEffort: previous.reasoningEffort }
       };
       this.context.selectedModels.set(follow.sessionId, selected);
-      const seq = this.pushEvent(follow, "request/context", { provider: CODEX_PROVIDER, model });
-      this.context.publishProjection(follow.sessionId, "modelSelection", modelSelectionProjection(selected), seq);
+      this.pushEvent(follow, "request/context", { provider: CODEX_PROVIDER, model });
+      this.context.publishProjection(
+        follow.sessionId,
+        "modelSelection",
+        modelSelectionProjection(this.context.modelSelection(follow.sessionId), selected),
+        this.context.nextProjectionSeq()
+      );
       return;
     }
     if (frame.method === "turn/completed") {
@@ -92189,6 +92579,31 @@ var CodexLiveProjection = class {
         }
       });
     }
+  }
+  async checkThreadActivity(follow, signal) {
+    const { activeTurnId: activeTurnId2, turn } = follow;
+    try {
+      const reply = record5(await this.context.client.request("thread/read", {
+        threadId: follow.threadId,
+        includeTurns: false
+      }, AbortSignal.any([signal, AbortSignal.timeout(5e3)])));
+      const thread = record5(reply.thread);
+      const status2 = record5(thread.status).type;
+      if (thread.id !== follow.threadId || signal.aborted || !this.context.follows.has(follow) || follow.activeTurnId !== activeTurnId2 || follow.turn !== turn) return;
+      const name2 = string4(thread.name);
+      if (name2 !== void 0 && name2.trim() !== "") this.publishThreadName(follow, name2);
+      if (status2 === "idle" || status2 === "notLoaded" || status2 === "systemError") {
+        if (activeTurnId2 === void 0) this.context.emitRemoteEvent("api-session/status", [follow.sessionId, follow.goalActive === true]);
+        else await this.recoverTerminalTurn(follow, activeTurnId2);
+      }
+    } catch {
+    }
+  }
+  publishThreadName(follow, name2) {
+    const title = name2.trim() === "" ? null : name2.slice(0, 256);
+    if (title === this.context.sessionTitle(follow.sessionId)) return;
+    this.context.updateThreadName(follow.threadId, name2);
+    this.context.publishSessionTitle(follow.sessionId, title, this.context.nextProjectionSeq());
   }
   async recoverTerminalTurn(follow, activeTurnId2) {
     if (follow.recoveringTurnId === activeTurnId2) return;
@@ -92220,7 +92635,7 @@ var CodexLiveProjection = class {
       this.closeAllStreamBlocks(follow);
       if (follow.streamActive) this.finishStream(follow);
       this.endAssistantAttempt(follow, { kind: "abandoned" });
-      this.pushEvent(follow, "step/end", { turn: follow.turn, step: 1 });
+      this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.step });
       follow.stepOpen = false;
     }
     this.pushEvent(follow, "turn/end", { turn: follow.turn, reason: turnEndReason(turn) });
@@ -92237,6 +92652,17 @@ var CodexLiveProjection = class {
     const type = string4(item.type);
     if (type === "agentMessage" && !settleAssistant) return;
     follow.completedItems.add(itemId);
+    let requestId2;
+    if (type === "userMessage") {
+      if (follow.deliveredUserItems.has(itemId)) return;
+      if (follow.deliveredUserItems.size >= 4096) follow.deliveredUserItems.delete(follow.deliveredUserItems.values().next().value);
+      follow.deliveredUserItems.add(itemId);
+      requestId2 = this.steerRequestId(follow, item, itemId);
+      if (requestId2 === void 0) {
+        requestId2 = follow.requestId;
+        follow.requestId = void 0;
+      }
+    }
     this.closeItemStreamBlocks(follow, itemId, itemText2(item));
     if (type === "agentMessage" && follow.streamActive && follow.streamedBlocks.size === 0) this.finishStream(follow);
     const supplementalImages = type === "agentMessage" ? follow.pendingToolImages : [];
@@ -92244,8 +92670,8 @@ var CodexLiveProjection = class {
     for (const event2 of itemEvents(
       item,
       follow.turn,
-      1,
-      follow.requestId,
+      follow.step,
+      requestId2,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
       supplementalImages,
@@ -92267,6 +92693,10 @@ var CodexLiveProjection = class {
         eventType: "assistant/message",
         seq: assistantMessageSeq
       });
+      if (endsCodexAssistantStep(item)) {
+        this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.step });
+        this.pushEvent(follow, "step/start", { turn: follow.turn, step: ++follow.step });
+      }
     }
     if (type === "agentMessage" && supplementalImages.length > 0) follow.pendingToolImages = [];
     follow.liveItems.delete(itemId);
@@ -92282,11 +92712,11 @@ var CodexLiveProjection = class {
       time: Date.now(),
       data: adaptEventData(
         type,
-        type === "assistant/message" && this.context.sessionGeneration === "v3" && follow.assistantAttempt !== void 0 ? { ...record5(data2), stream: follow.assistantAttempt.stream } : data2,
-        this.context.sessionGeneration
+        type === "assistant/message" && follow.sessionGeneration === "v3" && follow.assistantAttempt !== void 0 ? { ...record5(data2), stream: follow.assistantAttempt.stream } : data2,
+        follow.sessionGeneration
       ),
       ...isSurfaceEvent2(type) ? placement === void 0 ? { surfaceOp: "append" } : {
-        surfaceOp: this.context.sessionGeneration === "v3" ? { op: "replace", startSeq: placement.replaceSeq, endSeq: placement.replaceSeq } : { op: "replace", start: placement.replaceSeq, end: placement.replaceSeq },
+        surfaceOp: follow.sessionGeneration === "v3" ? { op: "replace", startSeq: placement.replaceSeq, endSeq: placement.replaceSeq } : { op: "replace", start: placement.replaceSeq, end: placement.replaceSeq },
         sourceEventSeqs: [placement.replaceSeq]
       } : {}
     };
@@ -92352,8 +92782,8 @@ var CodexLiveProjection = class {
     follow.streamActive = false;
   }
   pushAssistantChunk(follow, chunk) {
-    if (this.context.sessionGeneration !== "v3") {
-      this.pushEvent(follow, "assistant/chunk", { turn: follow.turn, step: 1, chunk });
+    if (follow.sessionGeneration !== "v3") {
+      this.pushEvent(follow, "assistant/chunk", { turn: follow.turn, step: follow.step, chunk });
       return;
     }
     let attempt = follow.assistantAttempt;
@@ -92374,7 +92804,7 @@ var CodexLiveProjection = class {
           revision: follow.assistantStreamRevision,
           startedAfterSeq: attempt.startedAfterSeq,
           turn: follow.turn,
-          step: 1
+          step: follow.step
         }
       });
     }
@@ -92399,7 +92829,7 @@ var CodexLiveProjection = class {
     if (attempt === void 0) return;
     follow.assistantAttempt = void 0;
     follow.assistantStreamRevision += 1;
-    if (this.context.sessionGeneration === "v3") {
+    if (follow.sessionGeneration === "v3") {
       follow.queue.push({
         type: "assistant-stream",
         frame: {
@@ -92420,7 +92850,7 @@ var CodexLiveProjection = class {
     const call2 = itemEvents(
       item,
       follow.turn,
-      1,
+      follow.step,
       follow.requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId
@@ -92433,7 +92863,7 @@ var CodexLiveProjection = class {
   emitToolResult(follow, item, resultText) {
     const itemId = string4(item.id);
     if (itemId === void 0) return;
-    const result = toolResultEvent(item, follow.turn, 1, itemId, resultText);
+    const result = toolResultEvent(item, follow.turn, follow.step, itemId, resultText);
     this.pushToolResult(follow, itemId, result);
   }
   pushToolResult(follow, itemId, event2) {
@@ -92449,6 +92879,7 @@ var CodexLiveProjection = class {
     follow.liveToolResultSeq.set(itemId, seq);
   }
   resetLiveTurn(follow) {
+    follow.step = 1;
     follow.startedItems.clear();
     follow.completedItems.clear();
     follow.streamedBlocks.clear();
@@ -92469,6 +92900,10 @@ var CodexLiveProjection = class {
 
 // packages/plugin/src/codex/virtual-harness.ts
 var CODEX_CATALOG_CACHE_MS = 2e3;
+var CODEX_RECENT_THREADS_INTERVAL_MS = 1e4;
+function sessionRunning(session2) {
+  return session2.status === "running" || session2.status === "waiting";
+}
 var CodexVirtualHarness = class _CodexVirtualHarness {
   constructor(client, host, sessionGeneration = "legacy", hostCarrier, historyCache = new CodexSessionHistoryCache()) {
     this.client = client;
@@ -92488,7 +92923,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       },
       sessionTitle: (...args) => owner.sessionTitle(...args),
       modelSelection: (...args) => owner.modelSelection(...args),
-      permissionSelection: (...args) => owner.permissionSelection(...args),
+      permissionsProjection: (...args) => owner.permissionsProjection(...args),
       get sessionGeneration() {
         return owner.sessionGeneration;
       },
@@ -92499,8 +92934,10 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         return owner.closed;
       },
       rememberOpenedSession: (...args) => owner.rememberOpenedSession(...args),
+      forgetDeletedSession: (sessionId) => owner.forgetDeletedSession(sessionId),
       nextProjectionSeq: (...args) => owner.nextProjectionSeq(...args),
       updateThreadName: (...args) => owner.updateThreadName(...args),
+      publishSessionTitle: (sessionId, title, seq) => owner.publishListProjection(sessionId, "title", title, seq),
       publishProjection: (...args) => owner.events.publishProjection(...args),
       usageState: (sessionId) => owner.usageStates.get(sessionId),
       updateUsageState: (sessionId, state2) => {
@@ -92519,7 +92956,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       get imageAttachments() {
         return owner.imageAttachments;
       },
-      invalidateThreadHistory: (threadId) => owner.historyCache.invalidateThread(threadId)
+      invalidateThreadHistory: (threadId) => owner.historyCache.invalidateThread(threadId),
+      rememberSteerReceipt: (threadId, turnId, itemId, requestId2) => owner.historyCache.rememberPrompt({ threadId, turnId, itemId, requestId: requestId2 })
     });
     this.events = new CodexEventCarrier({
       get workspaceStreams() {
@@ -92546,10 +92984,15 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         return owner.client;
       }
     });
+    this.recentThreadsTimer = setInterval(() => {
+      void this.checkRecentThreads();
+    }, CODEX_RECENT_THREADS_INTERVAL_MS);
+    this.recentThreadsTimer.unref();
   }
   live;
   events;
   catalog;
+  cachedWorkspaceBaseline;
   workspaceStreams = /* @__PURE__ */ new Set();
   controlStreams = /* @__PURE__ */ new Set();
   eventStreams = /* @__PURE__ */ new Map();
@@ -92558,13 +93001,19 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   pendingApprovals = /* @__PURE__ */ new Map();
   pendingThreads = /* @__PURE__ */ new Map();
   blankThreads = /* @__PURE__ */ new Set();
+  provisionalTitles = /* @__PURE__ */ new Map();
+  deletedSessions = /* @__PURE__ */ new Set();
   selectedModels = /* @__PURE__ */ new Map();
+  nextModels = /* @__PURE__ */ new Map();
   selectedPermissions = /* @__PURE__ */ new Map();
+  lastConfirmedPermissions = /* @__PURE__ */ new Map();
   usageStates = /* @__PURE__ */ new Map();
   imageAttachments = /* @__PURE__ */ new Map();
   modelDirectory;
   modelDirectoryPromise;
   catalogPromise;
+  recentThreadsTimer;
+  checkingRecentThreads = false;
   catalogLoadedAt = 0;
   lastProjectionSeq = 0;
   commandSeq = 0;
@@ -92581,10 +93030,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async selectWorkspace(workspaceId, signal) {
     const catalog = await this.refreshCatalog(signal);
     const workspace2 = catalog.workspaces.find((item) => item.workspaceId === workspaceId);
-    if (workspace2 === void 0) throw new Error("The selected CodeX workspace is no longer available.");
+    if (workspace2 === void 0) throw new SafeCodedError("WORKSPACE_NOT_FOUND", "The selected CodeX workspace is no longer available.");
     this.selectedWorkspaceId = workspace2.workspaceId;
-    this.catalog = catalog;
+    this.cachedWorkspaceBaseline = nativeWorkspaceBaseline(catalog, this.selectedWorkspaceId);
     return workspace2;
+  }
+  get workspaceBaseline() {
+    return this.cachedWorkspaceBaseline;
   }
   get openedSessionId() {
     return this.lastOpenedSessionId;
@@ -92619,7 +93071,12 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   desktopFileReceipts = /* @__PURE__ */ new Map();
   async assertDesktopUploadSession(sessionId, signal) {
     const workspace2 = this.selectedWorkspace(await this.currentCatalog(signal));
-    if (!workspace2?.sessionIds.includes(sessionId)) throw new Error("The selected CodeX session is no longer in this workspace.");
+    if (workspace2?.sessionIds.includes(sessionId)) return;
+    const draft = this.pendingThreads.get(nativeThreadId(sessionId));
+    const cwd2 = string4(draft?.cwd);
+    if (workspace2 === void 0 || cwd2 === void 0 || !containsPath(workspace2.path, cwd2)) {
+      throw new Error("The selected CodeX session is no longer in this workspace.");
+    }
   }
   registerDesktopUpload(sessionId, receiptId, part) {
     if (part.type === "image" && typeof part.data === "string") {
@@ -92657,11 +93114,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           return business2(await this.events.answerRemoteEvent(args, signal));
         case "workspace/list": {
           const catalog = await this.refreshCatalog(signal);
-          return business2(success2({
-            items: nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(nativeWorkspace2),
-            archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id),
-            pinnedSessionIds: []
-          }));
+          return business2(success2(nativeWorkspaceBaseline(catalog, this.selectedWorkspaceId)));
         }
         case "workspace/create":
           return business2(await this.createWorkspace(requestArg(args), signal));
@@ -92757,7 +93210,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const args = carrierArgs(payload);
     if (endpoint === "workspace/follow") return this.events.workspaceFollow(signal);
     if (endpoint === "session/control") return this.events.sessionControl(signal);
-    if (endpoint === "session/follow") return this.live.sessionFollow(requestArg(args), signal);
+    if (endpoint === "session/follow") {
+      const request2 = requestArg(args);
+      if (request2.assistantStream === true) this.sessionGeneration = "v3";
+      return this.live.sessionFollow(request2, signal);
+    }
     if (endpoint === "$events") return this.events.remoteEvents(signal);
     if (endpoint === "job/list" || endpoint === "job/follow") return this.events.emptyJobStream(endpoint, signal);
     if (this.hostCarrier !== void 0) return this.hostCarrier.open(endpoint, payload, signal);
@@ -92770,6 +93227,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async close() {
     if (this.closed) return;
     this.closed = true;
+    clearInterval(this.recentThreadsTimer);
     for (const stream of this.workspaceStreams) stream.close();
     for (const stream of this.controlStreams) stream.close();
     for (const stream of this.eventStreams.values()) stream.close();
@@ -92787,8 +93245,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     await Promise.allSettled([...this.blankThreads].map((threadId) => this.client.request("thread/unsubscribe", { threadId })));
     this.pendingThreads.clear();
     this.blankThreads.clear();
+    this.provisionalTitles.clear();
     this.selectedModels.clear();
+    this.nextModels.clear();
     this.selectedPermissions.clear();
+    this.lastConfirmedPermissions.clear();
     this.imageAttachments.clear();
     this.desktopFileReceipts.clear();
   }
@@ -92805,12 +93266,36 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     }
     const pending = this.catalogPromise;
     if (!force && pending !== void 0) return awaitWithAbort(pending, signal);
-    const current = loadCatalog(this.client, void 0, this.pendingThreads).then((catalog) => {
+    const current = loadCatalog(this.client, void 0, this.pendingThreads, this.blankThreads).then((loaded) => {
+      const catalog = this.withoutDeletedSessions(loaded);
+      const previous = this.catalog;
       if (this.selectedWorkspaceId !== void 0 && !catalog.workspaces.some((workspace2) => workspace2.workspaceId === this.selectedWorkspaceId)) {
         this.selectedWorkspaceId = void 0;
       }
       this.catalog = catalog;
       this.catalogLoadedAt = Date.now();
+      this.publishWorkspaceBaseline(catalog);
+      if (previous !== void 0) {
+        const known = new Map(previous.sessions.map((session2) => [session2.id, session2]));
+        for (const session2 of catalog.sessions) {
+          const old = known.get(session2.id);
+          if (old === void 0) {
+            this.events.emitRemoteEvent("api-session/added", [this.sessionSummary(session2, {
+              blank: this.blankThreads.has(session2.nativeId),
+              modelSelection: this.modelSelection(session2.id, this.modelDirectory),
+              asOfSeq: this.nextProjectionSeq()
+            })]);
+            continue;
+          }
+          const title = this.displaySessionTitle(session2);
+          if (title !== this.displaySessionTitle(old)) this.publishListProjection(session2.id, "title", title, this.nextProjectionSeq());
+          if (session2.updatedAt > old.updatedAt) this.events.emitRemoteEvent("api-session/activity", [session2.id, session2.updatedAt]);
+          if (sessionRunning(session2) !== sessionRunning(old)) {
+            const goalActive = [...this.follows].some((follow) => follow.sessionId === session2.id && follow.goalActive === true);
+            this.events.emitRemoteEvent("api-session/status", [session2.id, sessionRunning(session2) || goalActive]);
+          }
+        }
+      }
       return catalog;
     });
     this.catalogPromise = current;
@@ -92821,6 +93306,35 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   async currentCatalog(signal) {
     return this.refreshCatalog(signal);
+  }
+  async checkRecentThreads() {
+    const catalog = this.catalog;
+    if (this.closed || catalog === void 0 || !this.eventStreams.size || this.catalogPromise !== void 0 || this.checkingRecentThreads) return;
+    this.checkingRecentThreads = true;
+    try {
+      const signal = AbortSignal.timeout(5e3);
+      const pages = codexThreadPages((params) => this.client.request("thread/list", params, signal));
+      for await (const page of pages) {
+        if (this.closed || this.catalog !== catalog || this.catalogPromise !== void 0) break;
+        const known = new Map(catalog.sessions.map((session2) => [session2.nativeId, session2]));
+        const changed = page.some((thread) => {
+          const id7 = string4(thread.id);
+          if (id7 === void 0 || this.deletedSessions.has(`codex:${id7}`)) return false;
+          const old = known.get(id7);
+          if (old !== void 0) {
+            const recent = projectCodexThread(thread);
+            return recent !== void 0 && (recent.updatedAt > old.updatedAt || displayTitle(recent) !== displayTitle(old) || sessionRunning(recent) !== sessionRunning(old));
+          }
+          const cwd2 = string4(thread.cwd);
+          return catalog.projects.some((project2) => thread.projectId === project2.id || cwd2 !== void 0 && project2.roots.some((root2) => containsPath(root2.path, cwd2)));
+        });
+        if (changed) await this.refreshCatalog(void 0, true);
+        break;
+      }
+    } catch {
+    } finally {
+      this.checkingRecentThreads = false;
+    }
   }
   models(signal) {
     if (this.modelDirectory !== void 0) return Promise.resolve(this.modelDirectory);
@@ -92833,7 +93347,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     return this.modelDirectoryPromise;
   }
   modelSelection(sessionId, directory) {
-    const selected = this.selectedModels.get(sessionId);
+    const selected = this.nextModels.get(sessionId) ?? this.selectedModels.get(sessionId);
     if (selected !== void 0) return selected;
     const session2 = this.catalog?.sessions.find((item) => item.id === sessionId);
     if (session2?.model !== void 0) {
@@ -92848,10 +93362,15 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   permissionSelection(sessionId) {
     return this.selectedPermissions.get(sessionId);
   }
-  setPermissionSelection(sessionId, preset) {
+  permissionsProjection(sessionId) {
+    return codexPermissionsProjection(this.permissionSelection(sessionId), this.lastConfirmedPermissions.get(sessionId));
+  }
+  setPermissionSelection(sessionId, preset, lastConfirmed) {
     if (preset === void 0) this.selectedPermissions.delete(sessionId);
     else this.selectedPermissions.set(sessionId, preset);
-    this.events.publishProjection(sessionId, "permissions", codexPermissionsProjection(preset), this.nextProjectionSeq());
+    if (lastConfirmed === void 0) this.lastConfirmedPermissions.delete(sessionId);
+    else this.lastConfirmedPermissions.set(sessionId, lastConfirmed);
+    this.events.publishProjection(sessionId, "permissions", this.permissionsProjection(sessionId), this.nextProjectionSeq());
   }
   commandList(args) {
     nativeThreadId(requiredString2(args.agentId, "agentId"));
@@ -92859,13 +93378,20 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       name: "permission",
       description: "Switch the CodeX Remote sandbox mode and approval policy",
       input: { hint: "<preset>" }
-    }];
+    }, { name: "quota", description: "\u67E5\u770B Codex \u5468\u989D\u5EA6\u548C\u91CD\u7F6E\u65F6\u95F4" }];
   }
   async executeCommand(args, signal) {
     const sessionId = requiredString2(args.agentId, "agentId");
     const threadId = nativeThreadId(sessionId);
     const line = requiredString2(args.line, "command line").trim();
     if (!Array.isArray(args.images)) throw new Error("The CodeX command image list is required.");
+    if (line === "/quota") {
+      const commandId2 = `codex-quota:${++this.commandSeq}`;
+      if (args.images.length) return { commandId: commandId2, result: { kind: "error", text: "\u8BF7\u5355\u72EC\u53D1\u9001 /quota \u67E5\u8BE2\u5468\u989D\u5EA6\u3002" } };
+      const quota = await this.client.request("account/rateLimits/read", {}, signal).catch(() => void 0);
+      signal.throwIfAborted();
+      return { commandId: commandId2, result: { kind: "success", text: formatCodexWeeklyQuota(quota) } };
+    }
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (match === null) return void 0;
     const commandId = `codex-permission:${++this.commandSeq}`;
@@ -92876,9 +93402,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const requested = (match[1] ?? "").trim();
     if (requested === "") {
       await this.readHistoryPage(threadId, { maxMessages: 1 }, signal);
+      const preset = this.permissionSelection(sessionId);
+      const lastConfirmed = this.lastConfirmedPermissions.get(sessionId);
       return {
         commandId,
-        result: { kind: "success", text: `current preset ${this.permissionSelection(sessionId) ?? "Host settings (not reported)"}` }
+        result: { kind: "success", text: preset !== void 0 ? `current preset ${preset}` : lastConfirmed !== void 0 ? `last confirmed preset ${lastConfirmed}` : "Host settings (not reported)" }
       };
     }
     if (!isCodexPermissionPreset(requested)) return {
@@ -92894,7 +93422,30 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   sessionTitle(sessionId) {
     const session2 = this.catalog?.sessions.find((item) => item.id === sessionId);
-    return session2 === void 0 ? null : displayTitle(session2);
+    return session2 === void 0 ? this.provisionalTitles.get(sessionId) ?? null : this.displaySessionTitle(session2);
+  }
+  displaySessionTitle(session2) {
+    return displayTitle(session2) ?? this.provisionalTitles.get(session2.id) ?? null;
+  }
+  rememberFirstPromptTitle(sessionId, input4) {
+    if (this.sessionTitle(sessionId) !== null) return;
+    const title = input4.flatMap((part) => part.type === "text" && typeof part.text === "string" ? [part.text] : []).join(" ").replace(/\s+/gu, " ").trim().slice(0, 160);
+    if (!title) return;
+    if (this.provisionalTitles.size >= 128) this.provisionalTitles.delete(this.provisionalTitles.keys().next().value);
+    this.provisionalTitles.set(sessionId, title);
+    this.publishListProjection(sessionId, "title", title, this.nextProjectionSeq());
+  }
+  publishListProjection(sessionId, key, value, seq) {
+    this.events.publishProjection(sessionId, key, value, seq);
+    if (this.controlStreams.size > 0 || !this.eventStreams.size) return;
+    const session2 = this.catalog?.sessions.find((item) => item.id === sessionId);
+    if (session2 === void 0) return;
+    const active2 = [...this.follows].some((follow) => follow.sessionId === sessionId && follow.stepOpen);
+    this.events.emitRemoteEvent("api-session/added", [this.sessionSummary(active2 ? { ...session2, status: "running" } : session2, {
+      blank: this.blankThreads.has(session2.nativeId),
+      modelSelection: this.modelSelection(session2.id, this.modelDirectory),
+      asOfSeq: seq
+    })]);
   }
   async selectModel(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
@@ -92916,9 +93467,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       model,
       ...reasoningEffort === void 0 ? {} : { reasoningEffort }
     };
-    this.selectedModels.set(sessionId, selected);
-    const seq = Date.now();
-    this.events.publishProjection(sessionId, "modelSelection", modelSelectionProjection(selected), seq);
+    this.nextModels.set(sessionId, selected);
+    this.publishListProjection(sessionId, "modelSelection", modelSelectionProjection(selected, this.selectedModels.get(sessionId)), this.nextProjectionSeq());
     return success2({ selected });
   }
   nextProjectionSeq() {
@@ -92941,30 +93491,33 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async sessionSummaries(signal) {
     const catalog = await this.refreshCatalog(signal);
     const directory = await this.models(signal).catch(() => void 0);
+    const loaded = new Set(catalog.threads.filter((thread) => record5(thread.status).type === "idle").map((thread) => thread.id));
     return catalog.sessions.map((session2) => {
-      const blank = this.blankThreads.has(session2.nativeId) || this.pendingThreads.has(session2.nativeId);
+      const blank = this.blankThreads.has(session2.nativeId);
       return this.sessionSummary(session2, {
         blank,
-        modelSelection: this.modelSelection(session2.id, directory),
-        lastPromptAt: session2.updatedAt || null
+        loaded: loaded.has(session2.nativeId),
+        modelSelection: this.modelSelection(session2.id, directory)
       });
     });
   }
   sessionSummary(session2, options) {
+    const running = sessionRunning(session2);
     return {
       sessionId: session2.id,
       updatedAt: session2.updatedAt,
-      running: session2.status === "running" || session2.status === "waiting",
+      agentAvailable: options.blank || options.loaded === true || running,
+      running,
       blank: options.blank,
       ...session2.cwd === void 0 ? {} : { cwd: session2.cwd },
       projections: {
         kind: "sequenced",
         asOfSeq: options.asOfSeq ?? 0,
         values: {
-          title: displayTitle(session2),
-          sessionListMetadata: { blank: options.blank, lastPromptAt: options.lastPromptAt },
-          modelSelection: modelSelectionProjection(options.modelSelection),
-          permissions: codexPermissionsProjection(this.permissionSelection(session2.id)),
+          title: this.displaySessionTitle(session2),
+          sessionListMetadata: { blank: options.blank, lastPromptAt: options.blank ? null : session2.updatedAt || null },
+          modelSelection: modelSelectionProjection(options.modelSelection, this.selectedModels.get(session2.id)),
+          permissions: this.permissionsProjection(session2.id),
           imageLimits: codexImageLimitsProjection(),
           ...usageProjectionValues(this.usageStates.get(session2.id))
         }
@@ -93054,42 +93607,115 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     await this.client.request("thread/archive", { threadId }, signal);
     this.pendingThreads.delete(threadId);
     this.blankThreads.delete(threadId);
+    this.selectedPermissions.delete(sessionId);
+    this.lastConfirmedPermissions.delete(sessionId);
     this.historyCache.removeThread(threadId);
-    const catalog = await this.refreshCatalog(signal, true);
-    this.publishWorkspaceBaseline(catalog);
+    await this.refreshCatalog(signal, true);
     return success2({ archivedSessionIds: [sessionId] });
+  }
+  async deleteSession(sessionId, signal) {
+    const threadId = nativeThreadId(sessionId);
+    const catalog = await this.currentCatalog(signal);
+    if (!nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).some((workspace2) => workspace2.sessionIds.includes(sessionId))) {
+      throw new Error("This CodeX session is no longer in the current host catalog.");
+    }
+    const response = record5(await this.client.request("thread/delete", { threadId }, signal));
+    if (response.deleted !== true) throw new Error("CodeX did not confirm the deletion.");
+    this.forgetDeletedSession(sessionId);
+    return { deleted: true };
+  }
+  forgetDeletedSession(sessionId) {
+    if (this.deletedSessions.has(sessionId)) return;
+    this.deletedSessions.add(sessionId);
+    this.provisionalTitles.delete(sessionId);
+    this.nextModels.delete(sessionId);
+    const threadId = nativeThreadId(sessionId);
+    this.pendingThreads.delete(threadId);
+    this.blankThreads.delete(threadId);
+    this.historyCache.removeThread(threadId);
+    if (this.lastOpenedSessionId === sessionId) this.lastOpenedSessionId = void 0;
+    for (const [workspaceId, opened] of this.openedWorkspaceSessions) {
+      if (opened === sessionId) this.openedWorkspaceSessions.delete(workspaceId);
+    }
+    for (const follow of [...this.follows]) {
+      if (follow.sessionId !== sessionId) continue;
+      this.live.closeFollowAfterRemoteStreamClosed(follow);
+      void follow.close?.().catch(() => void 0);
+    }
+    this.events.emitRemoteEvent("api-session/removed", [sessionId]);
+    if (this.catalog !== void 0) {
+      this.catalog = this.withoutDeletedSessions(this.catalog);
+      this.publishWorkspaceBaseline(this.catalog);
+    }
+  }
+  withoutDeletedSessions(catalog) {
+    if (!this.deletedSessions.size) return catalog;
+    return {
+      ...catalog,
+      threads: catalog.threads.filter((thread) => !this.deletedSessions.has(`codex:${thread.id}`)),
+      sessions: catalog.sessions.filter((session2) => !this.deletedSessions.has(session2.id)),
+      workspaces: catalog.workspaces.map((workspace2) => {
+        const sessionIds = workspace2.sessionIds.filter((id7) => !this.deletedSessions.has(id7));
+        return sessionIds.length === workspace2.sessionIds.length ? workspace2 : { ...workspace2, sessionIds, sessionCount: sessionIds.length };
+      })
+    };
   }
   async createSession(request2, signal) {
     const catalog = await this.currentCatalog(signal);
     const workspaceId = string4(request2.workspaceId) ?? this.selectedWorkspaceId;
     const workspace2 = workspaceId === void 0 ? void 0 : catalog.workspaces.find((item) => item.workspaceId === workspaceId);
     const cwd2 = string4(request2.cwd) ?? workspace2?.path;
-    if (cwd2 === void 0) return failure2("workspace-not-found", "The CodeX virtual Workspace was not found.");
+    if (cwd2 === void 0 || workspaceId !== void 0 && workspace2 === void 0) {
+      return failure2("workspace-not-found", "The CodeX virtual Workspace was not found.");
+    }
     if (workspace2 !== void 0 && !containsPath(workspace2.path, cwd2)) {
       return failure2("workspace-not-found", "The selected directory is outside the current CodeX virtual Workspace.");
     }
+    const reusableSessionId = string4(request2.sessionId);
+    if (reusableSessionId !== void 0 && workspace2?.sessionIds.includes(reusableSessionId) && this.blankThreads.has(nativeThreadId(reusableSessionId)) && catalog.sessions.some((session2) => session2.id === reusableSessionId && session2.cwd === cwd2)) {
+      return success2({ sessionId: reusableSessionId });
+    }
+    const project2 = catalog.projects.find((item) => codexProjectWorkspaceId(item.id) === workspaceId);
     const directory = await this.models(signal);
     const selection = directory.default;
     const requestedPreset = CODEX_DEFAULT_PERMISSION;
     const result = record5(await this.client.request("thread/start", {
       cwd: cwd2,
+      ...project2 === void 0 || project2.derived === true ? {} : { projectId: project2.id },
       model: selection.model,
       permissionPreset: requestedPreset
     }, signal));
     const permissionPreset2 = codexPermissionPresetFromResponse(result) ?? requestedPreset;
-    const thread = { ...record5(result.thread), cwd: cwd2, turns: array2(record5(result.thread).turns) };
+    const thread = {
+      ...record5(result.thread),
+      cwd: cwd2,
+      turns: array2(record5(result.thread).turns),
+      ...project2 === void 0 ? {} : { projectId: project2.id }
+    };
     const projected = projectCodexThread(thread);
     if (projected === void 0) return failure2("internal", "CodeX returned an invalid Thread.");
     this.pendingThreads.set(projected.nativeId, thread);
     this.blankThreads.add(projected.nativeId);
     this.selectedModels.set(projected.id, selection);
     this.selectedPermissions.set(projected.id, permissionPreset2);
+    const current = this.catalog ?? catalog;
+    const chosen = current.workspaces.find((item) => item.workspaceId === workspace2?.workspaceId);
+    if (chosen !== void 0) {
+      const attached = { ...chosen, sessionIds: [...chosen.sessionIds] };
+      addSessionToWorkspace(attached, projected);
+      this.catalog = {
+        ...current,
+        threads: [thread, ...current.threads.filter((item) => item.id !== projected.nativeId)],
+        sessions: [projected, ...current.sessions.filter((item) => item.id !== projected.id)],
+        workspaces: current.workspaces.map((item) => item === chosen ? attached : item)
+      };
+      this.publishWorkspaceBaseline(this.catalog);
+    }
     void this.refreshAndPublishWorkspaces(true).catch(() => void 0);
     const seq = this.nextProjectionSeq();
     this.events.emitRemoteEvent("api-session/added", [this.sessionSummary(projected, {
       blank: true,
       modelSelection: selection,
-      lastPromptAt: null,
       asOfSeq: seq
     })]);
     this.events.publishProjection(projected.id, "title", displayTitle(projected), seq);
@@ -93125,7 +93751,16 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const input4 = codexPromptInput(content);
     if (input4 === void 0) return failure2("attachment-error", "CodeX requires supported images or a current upload receipt from this session.");
     const threadId = nativeThreadId(sessionId);
-    const knownSelection = this.selectedModels.get(sessionId) ?? (() => {
+    const wantsSteer = request2.mode === "steer";
+    let steerTurnId;
+    if (wantsSteer) {
+      const { turnId, status: status2 } = await this.turnForCommand(threadId, signal);
+      steerTurnId = turnId;
+      if (steerTurnId === void 0 && status2 !== "idle" && status2 !== "notLoaded") {
+        return failure2("steer-unavailable", "The CodeX Host could not confirm a turn to steer.");
+      }
+    }
+    const knownSelection = this.nextModels.get(sessionId) ?? this.selectedModels.get(sessionId) ?? (() => {
       const session2 = this.catalog?.sessions.find((item) => item.id === sessionId);
       return session2?.model === void 0 ? void 0 : {
         provider: CODEX_PROVIDER,
@@ -93135,8 +93770,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     })();
     const selection = knownSelection ?? this.modelSelection(sessionId, await this.models(signal));
     let selectedPermission = this.permissionSelection(sessionId);
-    const isFreshBlankThread = this.blankThreads.has(threadId) || this.pendingThreads.has(threadId);
-    if (!isFreshBlankThread) {
+    const isFreshBlankThread = this.blankThreads.has(threadId);
+    if (!isFreshBlankThread && steerTurnId === void 0) {
       const resumeResult = await this.client.request("thread/resume", {
         threadId,
         model: selection.model
@@ -93147,26 +93782,27 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         this.setPermissionSelection(sessionId, serverPreset);
       }
     }
-    this.pendingRequestIds.set(sessionId, string4(request2.requestId) ?? "");
-    const mode2 = request2.mode === "steer" ? "turn/steer" : "turn/start";
     if ([...receipts].some((id7) => !this.desktopFileReceipts.has(id7))) {
       return failure2("attachment-error", "A CodeX upload was already submitted. Select the attachment again.");
     }
-    if (mode2 === "turn/steer") {
-      const active2 = this.activeTurnId(threadId);
-      if (active2 === void 0) return failure2("steer-unavailable", "The CodeX Thread has no active turn to steer.");
+    if (steerTurnId !== void 0) {
       for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId);
-      await this.client.request(mode2, { threadId, expectedTurnId: active2, input: input4 }, signal);
+      await this.live.steer(sessionId, steerTurnId, input4, string4(request2.requestId), signal);
     } else {
+      const requestId2 = string4(request2.requestId);
+      this.pendingRequestIds.set(sessionId, requestId2 ?? "");
       for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId);
-      await this.client.request(mode2, {
+      const result = record5(await this.client.request("turn/start", {
         threadId,
         input: input4,
         ...codexModelParams(selection),
         ...selectedPermission === void 0 ? {} : { permissionPreset: selectedPermission }
-      }, signal);
+      }, signal));
+      const turnId = string4(record5(result.turn).id);
+      if (requestId2 && turnId !== void 0) this.historyCache.rememberPrompt({ threadId, turnId, requestId: requestId2 });
     }
     this.blankThreads.delete(threadId);
+    if (isFreshBlankThread && steerTurnId === void 0) this.rememberFirstPromptTitle(sessionId, input4);
     this.historyCache.invalidateThread(threadId);
     return success2({ accepted: true });
   }
@@ -93201,8 +93837,12 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async cancel(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const threadId = nativeThreadId(sessionId);
-    const turnId = this.activeTurnId(threadId);
-    if (turnId !== void 0) await this.client.request("turn/interrupt", { threadId, turnId }, signal);
+    const { turnId, status: status2 } = await this.turnForCommand(threadId, signal);
+    if (turnId !== void 0) {
+      await this.client.request("turn/interrupt", { threadId, turnId }, signal);
+    } else if (status2 !== "idle" && status2 !== "notLoaded") {
+      return failure2("cancel-unavailable", "The CodeX Host could not confirm a turn to interrupt.");
+    }
     this.historyCache.invalidateThread(threadId);
     return success2({ accepted: true });
   }
@@ -93212,7 +93852,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     await this.client.request("thread/name/set", { threadId: nativeThreadId(sessionId), name: title }, signal);
     const seq = this.nextProjectionSeq();
     this.updateThreadName(nativeThreadId(sessionId), title);
-    this.events.publishProjection(sessionId, "title", title, seq);
+    this.publishListProjection(sessionId, "title", title, seq);
     await this.refreshAndPublishWorkspaces(true);
     return success2({ title, seq });
   }
@@ -93228,7 +93868,6 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     return success2(record5(this.sessionSummary(session2, {
       blank: cursor3 < 0,
       modelSelection: this.modelSelection(sessionId, directory),
-      lastPromptAt: session2.updatedAt || null,
       asOfSeq: cursor3
     })).projections);
   }
@@ -93250,10 +93889,24 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     }
   }
   activeTurnId(threadId) {
-    for (const follow of this.follows) if (follow.threadId === threadId && follow.stepOpen) return follow.activeTurnId;
+    for (const follow of this.follows) {
+      if (follow.threadId === threadId && follow.stepOpen && follow.activeTurnId !== void 0) return follow.activeTurnId;
+    }
     return void 0;
   }
+  async turnForCommand(threadId, signal) {
+    const turnId = this.activeTurnId(threadId);
+    if (turnId !== void 0) return { turnId };
+    const metadata = record5(await this.client.request("thread/read", { threadId, includeTurns: false }, signal));
+    const thread = record5(metadata.thread);
+    const status2 = thread.id === threadId ? string4(record5(thread.status).type) : void 0;
+    if (status2 !== "active") return { status: status2 };
+    const page = await this.requestHistory({ threadId, maxMessages: 1 }, signal);
+    return { status: status2, turnId: isCodexNativeHistoryPage(page, `codex:${threadId}`) ? page.activeTurnId : void 0 };
+  }
   async readHistoryPage(threadId, page, signal) {
+    signal?.throwIfAborted();
+    const sessionGeneration = this.sessionGeneration;
     const turnWindow2 = normalizeVirtualHistoryTurnWindow(page.turnWindow);
     const boundedPage = {
       beforeSeq: page.beforeSeq,
@@ -93263,15 +93916,15 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     };
     const knownUpdatedAt = this.catalog?.sessions.find((item) => item.id === `codex:${threadId}`)?.updatedAt;
     if (!this.blankThreads.has(threadId)) {
-      const cached2 = this.historyCache.getFreshPage(threadId, this.sessionGeneration, boundedPage, knownUpdatedAt);
+      const cached2 = this.historyCache.getFreshPage(threadId, sessionGeneration, boundedPage, knownUpdatedAt);
       if (cached2 !== void 0) {
-        this.applyHistoryMetadata(threadId, cached2);
-        return cached2;
+        this.applyHistoryMetadata(threadId, cached2, page.beforeSeq === void 0 && page.throughSeq === void 0);
+        return this.reconcileHistoryPrompts(threadId, cached2);
       }
     }
     const resolved = await this.historyCache.runSingleFlightPage(
       threadId,
-      this.sessionGeneration,
+      sessionGeneration,
       boundedPage,
       signal,
       async (sharedSignal) => {
@@ -93285,13 +93938,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
             ...boundedPage.maxMessages === void 0 ? {} : { maxMessages: boundedPage.maxMessages }
           };
           try {
-            value = record5(await this.client.request("dsh/sessionHistory", {
+            value = record5(await this.requestHistory({
               ...requestParams,
               ...boundedPage.turnWindow === void 0 ? {} : { turnWindow: boundedPage.turnWindow }
             }, sharedSignal));
           } catch (turnWindowError) {
             if (boundedPage.turnWindow !== void 0 && turnWindowError instanceof Error && errorCode(turnWindowError) === "INVALID_MESSAGE") {
-              value = record5(await this.client.request("dsh/sessionHistory", {
+              value = record5(await this.requestHistory({
                 ...requestParams,
                 maxMessages: boundedPage.maxMessages ?? VIRTUAL_HISTORY_MAX_MESSAGES
               }, sharedSignal));
@@ -93302,7 +93955,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         } catch (error62) {
           if (!isLegacySessionHistoryUnsupported(error62)) {
             if (!sharedSignal.aborted && !(error62 instanceof Error && errorCode(error62) === "RESPONSE_TOO_LARGE")) {
-              const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage);
+              const stale = this.historyCache.getStalePage(threadId, sessionGeneration, boundedPage);
               if (stale !== void 0) return stale;
             }
             throw error62;
@@ -93315,7 +93968,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
             const code = historyError instanceof Error ? errorCode(historyError) : void 0;
             if (!this.blankThreads.has(threadId) || code !== "CODEX_UPSTREAM_ERROR") {
               if (!sharedSignal.aborted) {
-                const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage);
+                const stale = this.historyCache.getStalePage(threadId, sessionGeneration, boundedPage);
                 if (stale !== void 0) return stale;
               }
               throw historyError;
@@ -93324,7 +93977,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           }
           if (string4(thread.id) !== threadId) throw new Error("CodeX returned an invalid Thread history.");
           value = paginateCodexNativeHistory(
-            projectCodexNativeHistory(thread, `codex:${threadId}`, this.sessionGeneration),
+            projectCodexNativeHistory(thread, `codex:${threadId}`, sessionGeneration),
             {
               beforeSeq: page.beforeSeq,
               throughSeq: page.throughSeq,
@@ -93333,7 +93986,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
             }
           );
         }
-        value = adaptCodexHistoryPage(value, this.sessionGeneration);
+        value = adaptCodexHistoryPage(value, sessionGeneration);
         if (!isCodexNativeHistoryPage(value, `codex:${threadId}`)) {
           throw new Error("CodeX Remote returned an invalid paginated History.");
         }
@@ -93341,27 +93994,67 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           maxMessages: boundedPage.maxMessages,
           turnWindow: boundedPage.turnWindow
         });
+        sharedSignal.throwIfAborted();
         if (!this.blankThreads.has(threadId)) {
-          this.historyCache.setPage(threadId, this.sessionGeneration, boundedPage, bounded, knownUpdatedAt, readEpoch);
+          this.historyCache.setPage(threadId, sessionGeneration, boundedPage, bounded, knownUpdatedAt, readEpoch);
         }
         return bounded;
       }
     );
-    this.applyHistoryMetadata(threadId, resolved);
-    return resolved;
+    this.applyHistoryMetadata(threadId, resolved, page.beforeSeq === void 0 && page.throughSeq === void 0);
+    return this.reconcileHistoryPrompts(threadId, resolved);
   }
-  applyHistoryMetadata(threadId, value) {
+  reconcileHistoryPrompts(threadId, page) {
+    let requestId2;
+    let changed = false;
+    const records = page.records.map((entry2) => {
+      const { type, data: data2 } = entry2.event;
+      if (type === "turn/start") {
+        const turnId = string4(record5(data2).nativeTurnId);
+        requestId2 = turnId === void 0 ? void 0 : this.historyCache.promptRequestId(threadId, turnId);
+        return entry2;
+      }
+      if (type === "turn/end") requestId2 = void 0;
+      if (type !== "user/message") return entry2;
+      const message = record5(data2);
+      const itemId = string4(message.id);
+      const itemRequestId = itemId === void 0 ? void 0 : this.historyCache.promptItemRequestId(threadId, itemId);
+      const rpcId2 = itemRequestId ?? requestId2;
+      requestId2 = void 0;
+      const source = record5(message.source);
+      if (rpcId2 === void 0 || source.kind !== "user" || source.rpcId !== void 0) return entry2;
+      changed = true;
+      return { ...entry2, event: { ...entry2.event, data: { ...message, source: { ...source, rpcId: rpcId2 } } } };
+    });
+    return changed ? { ...page, records } : page;
+  }
+  async requestHistory(params, signal) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.client.request("dsh/sessionHistory", params, signal);
+      } catch (error62) {
+        if (attempt >= 3 || !(error62 instanceof Error) || errorCode(error62) !== "RATE_LIMITED") throw error62;
+        await delay(250 * 2 ** attempt, void 0, { signal });
+      }
+    }
+  }
+  applyHistoryMetadata(threadId, value, latest) {
     const historyModel = string4(value.header.model);
-    if (historyModel !== void 0) {
+    if (latest && historyModel !== void 0) {
       this.selectedModels.set(`codex:${threadId}`, {
         provider: CODEX_PROVIDER,
         model: historyModel,
         ...string4(value.header.reasoningEffort) === void 0 ? {} : { reasoningEffort: string4(value.header.reasoningEffort) }
       });
     }
-    if (Object.hasOwn(value, "permissionPreset")) {
+    if (latest && Object.hasOwn(value, "permissionPreset")) {
       const preset = value.permissionPreset;
-      this.setPermissionSelection(`codex:${threadId}`, preset === "workspace-write" || preset === "danger-full-access" ? preset : void 0);
+      const last = value.lastConfirmedPermissionPreset;
+      this.setPermissionSelection(
+        `codex:${threadId}`,
+        typeof preset === "string" && isCodexPermissionPreset(preset) ? preset : void 0,
+        preset === null && typeof last === "string" && isCodexPermissionPreset(last) ? last : void 0
+      );
     }
     this.cacheHistoryImages(value);
   }
@@ -93403,10 +94096,10 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         projections: {
           asOfSeq: history2.cursor,
           values: {
-            title: this.sessionTitle(sessionId),
+            title: this.sessionTitle(sessionId) ?? history2.header.title ?? null,
             sessionListMetadata: { blank: history2.cursor < 0, lastPromptAt: null },
-            modelSelection: modelSelectionProjection(this.modelSelection(sessionId, directory)),
-            permissions: codexPermissionsProjection(this.permissionSelection(sessionId)),
+            modelSelection: modelSelectionProjection(this.modelSelection(sessionId, directory), this.selectedModels.get(sessionId)),
+            permissions: this.permissionsProjection(sessionId),
             imageLimits: codexImageLimitsProjection(),
             ...usageProjectionValues(this.usageStates.get(sessionId))
           }
@@ -93415,16 +94108,12 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     });
   }
   async refreshAndPublishWorkspaces(force = false) {
-    const catalog = await this.refreshCatalog(void 0, force).catch(() => void 0);
-    if (catalog !== void 0) this.publishWorkspaceBaseline(catalog);
+    await this.refreshCatalog(void 0, force).catch(() => void 0);
   }
   publishWorkspaceBaseline(catalog) {
-    for (const queue of this.workspaceStreams) {
-      for (const workspace2 of nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId)) {
-        queue.push({ type: "upsert", workspace: nativeWorkspace2(workspace2) });
-      }
-      queue.push({ type: "archived", archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id) });
-    }
+    this.cachedWorkspaceBaseline = nativeWorkspaceBaseline(catalog, this.selectedWorkspaceId);
+    const frame = { type: "replace", value: this.cachedWorkspaceBaseline };
+    for (const queue of this.workspaceStreams) queue.push(frame);
   }
 };
 function awaitWithAbort(promise2, signal) {
@@ -94717,7 +95406,7 @@ function normalizeThemeNamespace(namespace) {
 }
 
 // packages/plugin/src/remote-session-tools.ts
-import { setTimeout as delay } from "node:timers/promises";
+import { setTimeout as delay2 } from "node:timers/promises";
 
 // packages/plugin/src/remote-acp-session-tools.ts
 var nativeId = external_exports.string().min(1).max(256);
@@ -94748,10 +95437,10 @@ var RemoteAcpToolWorkspace = class _RemoteAcpToolWorkspace {
   scope(publicId) {
     return { backend: this.backend, workspacePath: this.path, sessionId: nativeId.parse(nativeAcpId(publicId, this.backend)) };
   }
-  async list(offset2, limit) {
+  async list(offset2, limit2) {
     const page = sessionCatalog.parse(await this.client.call(
       "dsh/sessionList",
-      { backend: this.backend, path: this.path, offset: offset2, limit, prewarm: false },
+      { backend: this.backend, path: this.path, offset: offset2, limit: limit2, prewarm: false },
       this.signal
     ));
     return {
@@ -94853,7 +95542,7 @@ async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurren
 }
 
 // packages/plugin/src/remote-session-tools.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 var id3 = external_exports.string().min(1).max(256);
 var presetId = external_exports.string().min(1).max(128).refine((value) => value.trim().length > 0 && !/[\u0000-\u001f\u007f]/u.test(value));
 var MAX_REMOTE_WORKSPACES = 512;
@@ -94939,7 +95628,7 @@ var RemoteSessionTools = class {
     switch (operation) {
       case "remote_upload_file": {
         const args = sessionToolInputs[operation].parse(input4);
-        const fingerprint3 = createHash("sha256").update(JSON.stringify([operation, args])).digest("hex");
+        const fingerprint3 = createHash2("sha256").update(JSON.stringify([operation, args])).digest("hex");
         const old = this.ledger.get(args.operationId);
         if (old) {
           if (old.fingerprint !== fingerprint3) fail3("OPERATION_ID_CONFLICT");
@@ -95063,7 +95752,7 @@ var RemoteSessionTools = class {
         return this.mutate(operation, sessionToolInputs[operation].parse(input4), signal);
       case "remote_create_worktree": {
         const args = sessionToolInputs[operation].parse(input4);
-        const fingerprint3 = createHash("sha256").update(JSON.stringify([operation, args])).digest("hex");
+        const fingerprint3 = createHash2("sha256").update(JSON.stringify([operation, args])).digest("hex");
         const old = this.ledger.get(args.operationId);
         if (old) {
           if (old.fingerprint !== fingerprint3) fail3("OPERATION_ID_CONFLICT");
@@ -95190,7 +95879,7 @@ var RemoteSessionTools = class {
     return row;
   }
   async mutate(operation, args, signal) {
-    const fingerprint3 = createHash("sha256").update(JSON.stringify([
+    const fingerprint3 = createHash2("sha256").update(JSON.stringify([
       operation,
       args.hostId,
       args.backend,
@@ -95349,7 +96038,7 @@ var RemoteSessionTools = class {
           do {
             item.status = await workspace2.status(item.sessionId);
             if (args.timeoutMs === 0 || item.status !== "running") return;
-            await delay(1e3, void 0, { signal: current });
+            await delay2(1e3, void 0, { signal: current });
           } while (!current.aborted);
           return;
         }
@@ -95925,8 +96614,9 @@ var TypertGatewaySwitch = class {
     this.target = void 0;
   }
   /** Keep the selected authority after transport loss; only explicit exit returns local. */
-  disconnectRemote() {
-    if (this.remoteInvoke === void 0) return;
+  disconnectRemote(target3) {
+    if (this.remoteInvoke === void 0 && target3 === void 0) return;
+    if (target3 !== void 0) this.target = { ...target3 };
     const error62 = () => Object.assign(new Error("The Remote connection was lost. Reconnect to continue."), {
       isDSHRemoteError: true,
       code: "remote/disconnected",
@@ -96048,6 +96738,7 @@ function endpointOf(request2) {
   return `${request2.namespace}/${request2.method}`;
 }
 function isLocalOnlyEndpoint(endpoint) {
+  if (endpoint === "pluginEvents/follow") return true;
   const separator = endpoint.indexOf("/");
   return separator > 0 && LOCAL_ONLY_NAMESPACES.has(endpoint.slice(0, separator));
 }
@@ -98580,7 +99271,7 @@ var LOCK_RETRY_MAX_MS = 200;
 async function withIdentityLock(directory, operation) {
   const lockPath = join6(directory, LOCK_FILE_NAME);
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
-  let delay2 = LOCK_RETRY_INITIAL_MS;
+  let delay3 = LOCK_RETRY_INITIAL_MS;
   for (; ; ) {
     try {
       await writeFile2(lockPath, `${process.pid}
@@ -98596,8 +99287,8 @@ async function withIdentityLock(directory, operation) {
         "IDENTITY_LOCKED"
       );
     }
-    await new Promise((resolve13) => setTimeout(resolve13, delay2));
-    delay2 = Math.min(delay2 * 2, LOCK_RETRY_MAX_MS);
+    await new Promise((resolve13) => setTimeout(resolve13, delay3));
+    delay3 = Math.min(delay3 * 2, LOCK_RETRY_MAX_MS);
   }
   try {
     return await operation();
@@ -101112,8 +101803,8 @@ var PartialArguments = class PartialArguments2 {
   * @returns whether the string is longer than the limit; false when absent or not a string.
   */
   stringExceeds(key, maxLength) {
-    const limit = Math.max(0, Math.floor(maxLength));
-    return this.remember(`exceeds:${limit}`, key, () => (this.lengthNow(key, limit + 1) ?? 0) > limit);
+    const limit2 = Math.max(0, Math.floor(maxLength));
+    return this.remember(`exceeds:${limit2}`, key, () => (this.lengthNow(key, limit2 + 1) ?? 0) > limit2);
   }
   /**
   * Read a decoded string, including a streaming prefix.
@@ -101130,8 +101821,8 @@ var PartialArguments = class PartialArguments2 {
   * @returns the bounded string prefix; undefined when absent or not a string.
   */
   textPrefix(key, maxLength) {
-    const limit = Math.max(1, Math.floor(maxLength));
-    return this.remember(`prefix:${limit}`, key, () => this.textPrefixNow(key, limit));
+    const limit2 = Math.max(1, Math.floor(maxLength));
+    return this.remember(`prefix:${limit2}`, key, () => this.textPrefixNow(key, limit2));
   }
   /**
   * Read a completed non-string argument.
@@ -101169,7 +101860,7 @@ var PartialArguments = class PartialArguments2 {
     const entry2 = this.#entries.get(key);
     return entry2 !== void 0 && entry2.end >= 0 && (entry2.kind === "string" ? entry2.invalidAt === void 0 : !entry2.invalid);
   }
-  lengthNow(key, limit = Number.POSITIVE_INFINITY) {
+  lengthNow(key, limit2 = Number.POSITIVE_INFINITY) {
     if (this.object !== void 0) {
       const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
       return typeof field === "string" ? field.length : void 0;
@@ -101182,7 +101873,7 @@ var PartialArguments = class PartialArguments2 {
       length: 0,
       text: ""
     };
-    this.readString(entry2, read, limit, false);
+    this.readString(entry2, read, limit2, false);
     return read.length;
   }
   textNow(key) {
@@ -101270,10 +101961,10 @@ var PartialArguments = class PartialArguments2 {
     parts.push(this.chunks[last].slice(0, end - this.#ends[last - 1]));
     return parts.join("");
   }
-  readString(entry2, read, limit, materialize) {
+  readString(entry2, read, limit2, materialize) {
     const end = Math.min(entry2.end < 0 ? this.#consumed : entry2.end, entry2.invalidAt ?? Number.POSITIVE_INFINITY, this.#invalidAt ?? Number.POSITIVE_INFINITY);
     if (!entry2.needsDecoding) {
-      const length = Math.min(end - read.at, limit - read.length);
+      const length = Math.min(end - read.at, limit2 - read.length);
       if (length <= 0) return;
       if (materialize) read.text += this.slice(read.at, read.at + length);
       read.at += length;
@@ -101281,12 +101972,12 @@ var PartialArguments = class PartialArguments2 {
       return;
     }
     let chunkIndex = this.chunkAt(read.at);
-    while (read.at < end && read.length < limit) {
+    while (read.at < end && read.length < limit2) {
       const base = chunkIndex === 0 ? 0 : this.#ends[chunkIndex - 1];
       const chunk = this.chunks[chunkIndex];
       const remaining = chunk.slice(read.at - base, Math.min(chunk.length, end - base));
       const boundary = remaining.search(CONTENT_ESCAPE);
-      const length = Math.min(boundary < 0 ? remaining.length : boundary, limit - read.length);
+      const length = Math.min(boundary < 0 ? remaining.length : boundary, limit2 - read.length);
       if (length > 0) {
         if (materialize) read.text += remaining.slice(0, length);
         read.at += length;
@@ -103174,9 +103865,9 @@ function providerFailure(value) {
   const isStatus = (candidate) => typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599;
   const isPositive = (candidate) => typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0;
   const isCount = (candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0;
-  const text = (key, limit) => {
+  const text = (key, limit2) => {
     const candidate = pick3(key, isText);
-    return candidate === void 0 ? void 0 : candidate.slice(0, limit);
+    return candidate === void 0 ? void 0 : candidate.slice(0, limit2);
   };
   const code = text("code", MODEL_SHARE_FAILURE_LIMITS.code) ?? MODEL_SHARE_FAILURE_CODES.FAILED;
   const message = text("message", MODEL_SHARE_FAILURE_LIMITS.message) ?? code;
@@ -105012,6 +105703,7 @@ var ClientModeRuntime = class {
       openRemoteWorkspace: (...args) => owner.openRemoteWorkspace(...args),
       openCodexWorkspace: (...args) => owner.openCodexWorkspace(...args),
       createCodexWorkspace: (...args) => owner.createCodexWorkspace(...args),
+      deleteCodexSession: (...args) => owner.deleteCodexSession(...args),
       listCursorWorkspaces: (...args) => owner.listCursorWorkspaces(...args),
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
@@ -105101,6 +105793,7 @@ var ClientModeRuntime = class {
   reconnect;
   featureProbePromises = /* @__PURE__ */ new WeakMap();
   recoverable;
+  recoveringCodexSelection;
   recoveryGeneration = 0;
   clientAuthRequired = false;
   noteClientAuthFailure(error62) {
@@ -105415,6 +106108,7 @@ var ClientModeRuntime = class {
       connected: this.connected !== void 0,
       binaryWorkspaceDownload: this.connected?.features.binaryWorkspaceDownload === true,
       recoveryGeneration: this.recoveryGeneration,
+      ...this.connected !== void 0 && this.codexVirtualSelection?.targetDeviceId === this.connected.target.deviceId ? { codexWorkspaceBaseline: this.codexVirtual?.workspaceBaseline } : {},
       ...this.clientAuthRequired && !this.connected && targetStatus.mode === "remote" ? { clientAuthRequired: true } : {},
       transport: this.connected?.client.getStats().mode ?? "Disconnected",
       connectedTargetDeviceId: this.connected?.target.deviceId,
@@ -105687,6 +106381,49 @@ var ClientModeRuntime = class {
       release(!committed);
     }
   }
+  desktopReloadSelection() {
+    const target3 = this.gatewaySwitch.status().target;
+    if (target3 === void 0) return;
+    const codex = this.codexVirtualSelection ?? this.recoveringCodexSelection;
+    const acp = this.cursorVirtualSelection;
+    const workspace2 = codex === void 0 ? acp : {
+      backend: "codex",
+      workspaceId: codex.workspaceId,
+      sessionId: this.codexVirtual?.openedSessions.get(codex.workspaceId) ?? this.codexOpenedSessions.get(JSON.stringify([target3.deviceId, codex.workspaceId]))
+    };
+    return {
+      serverUrl: this.config.serverUrl,
+      targetDeviceId: target3.deviceId,
+      targetName: target3.name,
+      generation: this.recoveryGeneration,
+      workspace: workspace2,
+      promptReceipts: this.codexHistoryCaches.get(target3.deviceId)?.snapshotPromptReceipts?.()
+    };
+  }
+  prepareDesktopReloadSelection(selection) {
+    if (selection.serverUrl !== this.config.serverUrl || this.host?.hostStatus().pairingHostOnly) return;
+    this.gatewaySwitch.install();
+    this.gatewaySwitch.disconnectRemote({ deviceId: selection.targetDeviceId, name: selection.targetName });
+    this.recoveryGeneration = selection.generation;
+  }
+  async restoreDesktopReloadSelection(selection) {
+    const target3 = this.gatewaySwitch.status().target;
+    if (selection.serverUrl !== this.config.serverUrl || this.closed || this.connected !== void 0 || target3?.deviceId !== selection.targetDeviceId) return;
+    const { targetDeviceId, workspace: workspace2 } = selection;
+    const signal = AbortSignal.timeout(3e4);
+    if (workspace2?.backend === "codex") {
+      for (const receipt of selection.promptReceipts ?? []) this.codexHistoryCache(targetDeviceId).rememberPrompt(receipt);
+      if (workspace2.sessionId !== void 0) {
+        this.codexOpenedSessions.set(JSON.stringify([targetDeviceId, workspace2.workspaceId]), workspace2.sessionId);
+      }
+      await this.openCodexWorkspace(targetDeviceId, workspace2.workspaceId, signal);
+    } else if (workspace2 !== void 0) {
+      await this.openCursorWorkspace(targetDeviceId, workspace2.workspaceId, signal, workspace2.backend);
+    } else {
+      await this.setMode("remote", targetDeviceId, signal);
+    }
+    this.recoveryGeneration = selection.generation + 1;
+  }
   async listRemoteDirectory(targetDeviceId, path, signal) {
     const remote = await this.ensureConnected(targetDeviceId, signal);
     const value = await new RemoteTypertGateway2(remote.client).invoke({
@@ -105810,10 +106547,16 @@ var ClientModeRuntime = class {
         throw new ClientModeError("CANCELLED", "The CodeX workspace selection was superseded or disconnected.");
       }
     };
+    return this.mountCodexWorkspace(remote, workspaceId, assertCurrent, signal);
+  }
+  async mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, recovering = false) {
     assertCurrent();
     await this.refreshRemoteFeatures(remote);
     assertCurrent();
     if (!remote.features.codex) {
+      if (recovering && remote.features.workspaceTypes?.some((type) => type.id === "codex")) {
+        throw new ClientModeError("CONNECTION_FAILED", "The Host is still restoring CodeX workspaces.", true);
+      }
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
     }
     this.assertLocalHarnessCarrierAvailable();
@@ -105822,13 +106565,7 @@ var ClientModeRuntime = class {
       name: remote.target.name
     }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId));
     try {
-      let workspace2;
-      try {
-        workspace2 = await virtual.selectWorkspace(workspaceId, signal);
-      } catch {
-        assertCurrent();
-        throw new ClientModeError("WORKSPACE_NOT_FOUND", "The selected CodeX workspace is no longer available.");
-      }
+      const workspace2 = await virtual.selectWorkspace(workspaceId, signal);
       assertCurrent();
       await this.closeCodexVirtual(false);
       assertCurrent();
@@ -105850,8 +106587,18 @@ var ClientModeRuntime = class {
       return { ...this.status(), workspace: workspace2 };
     } catch (error62) {
       await virtual.close();
+      if (recovering && error62 instanceof Error && "code" in error62 && error62.code === "CODEX_UNAVAILABLE") {
+        throw new ClientModeError("CONNECTION_FAILED", "The Host is still restoring CodeX workspaces.", true);
+      }
       throw error62;
     }
+  }
+  async deleteCodexSession(targetDeviceId, sessionId, signal) {
+    const virtual = this.codexVirtual;
+    if (!virtual || this.connected?.target.deviceId !== targetDeviceId || this.codexVirtualSelection?.targetDeviceId !== targetDeviceId) {
+      throw new ClientModeError("CANCELLED", "The CodeX workspace changed. Open the session menu again.");
+    }
+    return virtual.deleteSession(sessionId, signal);
   }
   async createCodexWorkspace(targetDeviceId, path, signal) {
     const trimmedPath = path.trim();
@@ -106044,17 +106791,17 @@ var ClientModeRuntime = class {
       const session2 = parseCodexSessionId(payload.sessionId);
       const data2 = typeof payload.data === "string" ? payload.data : void 0;
       const mode2 = remote.client.getStats().mode;
-      const limit = workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload);
+      const limit2 = workspaceUploadMaxBytes(mode2, remote.features.memberRelayUpload);
       if (session2 === void 0 || data2 === void 0 || request2.endpoint !== "file" && request2.endpoint !== "image") {
         throw new ClientModeError("INVALID_MESSAGE", "The CodeX upload is invalid.");
       }
       const checkSize = (oversized) => {
         if (!oversized) return;
-        const size2 = limit === 1024 ** 3 ? "1 GiB" : `${limit / 1024 ** 2} MiB`;
+        const size2 = limit2 === 1024 ** 3 ? "1 GiB" : `${limit2 / 1024 ** 2} MiB`;
         const tiers = mode2 === "Relay" || mode2 === "TURN" ? " Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support." : "";
-        throw new UploadSizeError(limit, mode2 === "Relay" || mode2 === "TURN", `The file exceeds the current upload limit of ${size2}.${tiers}`);
+        throw new UploadSizeError(limit2, mode2 === "Relay" || mode2 === "TURN", `The file exceeds the current upload limit of ${size2}.${tiers}`);
       };
-      checkSize(data2.length > Math.ceil(limit / 3) * 4);
+      checkSize(data2.length > Math.ceil(limit2 / 3) * 4);
       const assertCurrent = () => {
         this.assertRemoteCurrent(remote, signal);
         if (this.codexVirtual !== virtual) throw new ClientModeError("REMOTE_NOT_CONNECTED", "The selected CodeX workspace changed.");
@@ -106063,7 +106810,7 @@ var ClientModeRuntime = class {
       await virtual.assertDesktopUploadSession(session2.sessionId, signal);
       assertCurrent();
       const bytes = Buffer.from(data2, "base64");
-      checkSize(bytes.length > limit);
+      checkSize(bytes.length > limit2);
       if (bytes.toString("base64") !== data2) {
         throw new ClientModeError("INVALID_MESSAGE", "The CodeX upload is invalid.");
       }
@@ -106075,7 +106822,8 @@ var ClientModeRuntime = class {
           throw new ClientModeError("INVALID_MESSAGE", "The CodeX image is unsupported or exceeds the image limit.");
         }
         virtual.registerDesktopUpload(session2.sessionId, receiptId, { type: "image", mediaType, data: data2 });
-        return { status: 200, json: { ok: true, value: { receiptId, file: { attachmentId: receiptId, name: name2, bytes: bytes.length } } } };
+        const image = { attachmentId: receiptId, name: name2, mediaType, bytes: bytes.length, ...imageDimensions2(mediaType, data2) };
+        return { status: 200, json: { ok: true, value: { receiptId, image } } };
       }
       const uploaded = await uploadRemoteBuffer(remote.client, session2.sessionId, name2, bytes, signal, assertCurrent, remote.features);
       assertCurrent();
@@ -106192,7 +106940,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     this.acpHistoryCaches.clear();
   }
   selectCodexTarget(virtual, remote) {
-    this.recoverable = void 0;
+    this.recoverable = remote;
     const target3 = { deviceId: remote.target.deviceId, name: remote.target.name };
     this.gatewaySwitch.selectRemote(virtual, void 0, target3);
   }
@@ -106367,6 +107115,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   beginSelection(signal) {
     this.reconnect.cancel();
     this.recoverable = void 0;
+    this.recoveringCodexSelection = void 0;
     this.selectionLifetime.abort(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
     this.selectionLifetime = new AbortController();
     return AbortSignal.any([this.selectionLifetime.signal, this.remoteLifetime.signal, ...signal === void 0 ? [] : [signal]]);
@@ -106374,6 +107123,9 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   handleRemoteClose(remote, error62) {
     if (this.connected !== remote) return;
     const recover = this.recoverable === remote;
+    const codexSelection = this.codexVirtualSelection;
+    this.recoveringCodexSelection = recover ? codexSelection : void 0;
+    this.codexHistoryCaches.get(remote.target.deviceId)?.clear();
     this.recoverable = void 0;
     this.connected = void 0;
     this.attentionFollow.stop();
@@ -106382,34 +107134,56 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     }
     this.pendingWorkspaceSelection = void 0;
     this.gatewaySwitch.disconnectRemote();
-    const cleanup = Promise.allSettled([
+    void Promise.allSettled([
       this.closePreview(),
       this.closeCodexVirtual(),
       this.closeCursorVirtual(),
       this.codexStreamBridge.closeCodexStreams(remote.client),
       remote.client.close()
     ]);
-    this.logger.warn("remote Harness transport closed", { targetDeviceId: shortId(remote.target.deviceId) });
+    this.logger.warn("remote Harness transport closed", {
+      targetDeviceId: shortId(remote.target.deviceId),
+      code: safeErrorCode(error62)
+    });
     if (!this.closed && this.gatewaySwitch.status().mode === "remote") this.noteClientAuthFailure(error62);
     if (!recover || this.closed) return;
     this.reconnect.start(async (signal) => {
-      await cleanup;
       signal.throwIfAborted();
       const { remote: next, release } = await this.acquireForegroundRemote(remote.target.deviceId, signal);
       let committed = false;
       try {
-        signal.throwIfAborted();
-        this.selectRemoteTarget(next);
+        const generation = this.codexOpenGeneration;
+        const assertCurrent = () => {
+          signal.throwIfAborted();
+          if (this.closed || this.connected !== void 0 || this.codexOpenGeneration !== generation) {
+            throw new ClientModeError("CANCELLED", "The Remote workspace recovery was superseded.");
+          }
+          if (!this.isRemoteAlive(next)) throw new ClientModeError("TRANSPORT_CLOSED", "The Remote carrier closed during workspace recovery.", true);
+        };
+        assertCurrent();
+        if (codexSelection?.targetDeviceId === next.target.deviceId) {
+          await this.mountCodexWorkspace(next, codexSelection.workspaceId, assertCurrent, signal, true);
+          assertCurrent();
+        } else {
+          this.selectRemoteTarget(next);
+        }
         this.pinUiRemote(next);
         committed = true;
         this.connected = next;
+        this.recoveringCodexSelection = void 0;
         this.attentionFollow.sync(next);
-        this.connection.clearConnectionProgress(next.progressRunId);
         this.recoveryGeneration += 1;
+      } catch (error63) {
+        if (!signal.aborted) this.logger.warn("remote Harness workspace recovery failed", {
+          targetDeviceId: shortId(next.target.deviceId),
+          code: safeErrorCode(error63)
+        });
+        throw error63;
       } finally {
+        this.connection.clearConnectionProgress(next.progressRunId);
         release(!committed);
       }
-    }, error62);
+    }, error62, !this.config.forceRelay && privateTurnForPeer(remote.target.deviceId) !== void 0);
   }
   getOrCreateSlot(targetDeviceId) {
     let slot = this.peerSlots.get(targetDeviceId);
@@ -107008,6 +107782,79 @@ function remoteAcpCapabilities(features) {
   ];
 }
 
+// packages/plugin/src/desktop-code-reload.ts
+import { existsSync, statSync as statSync2 } from "node:fs";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+function watchDesktopBundle(bundleUrl, mount, current, captureSelection, report) {
+  const bundle = new URL(bundleUrl);
+  const optIn = new URL("./desktop-hot-reload", bundle);
+  if (bundle.protocol !== "file:" || !existsSync(optIn)) return;
+  const path = fileURLToPath3(bundle);
+  let implementation = current;
+  let fiber = mount(current);
+  let stopped = false;
+  let observed = bundleSignature(path);
+  let queued;
+  let reload;
+  async function replace() {
+    while (queued !== void 0 && !stopped) {
+      const nextUrl = new URL(bundle);
+      nextUrl.searchParams.set("dsh-desktop-reload", queued);
+      queued = void 0;
+      let next;
+      try {
+        const candidate = await import(nextUrl.href);
+        if (candidate.name !== "ds-harness-remote" || typeof candidate.applyDesktop !== "function") {
+          throw new Error("The replacement does not export the Desktop runtime.");
+        }
+        next = candidate.applyDesktop;
+      } catch {
+        report("Remote Desktop kept the running plugin after the replacement could not be loaded.");
+        continue;
+      }
+      if (stopped) return;
+      const selection = captureSelection();
+      await fiber.dispose();
+      if (stopped) return;
+      try {
+        fiber = mount(next, selection);
+        await fiber.await();
+        implementation = next;
+        report("Remote Desktop loaded the replacement plugin.");
+      } catch {
+        await fiber.dispose();
+        if (stopped) return;
+        fiber = mount(implementation, selection);
+        await fiber.await();
+        report("Remote Desktop restored the previous plugin after the replacement failed to start.");
+      }
+    }
+  }
+  const poll = setInterval(() => {
+    const next = bundleSignature(path);
+    if (next === void 0 || next === observed || !existsSync(optIn)) return;
+    observed = queued = next;
+    reload ??= replace().catch(() => report("Remote Desktop could not finish replacing the plugin.")).finally(() => {
+      reload = void 0;
+    });
+  }, 1e3);
+  poll.unref();
+  return async () => {
+    stopped = true;
+    clearInterval(poll);
+    await reload;
+    await fiber.dispose();
+  };
+}
+function bundleSignature(path) {
+  try {
+    const stat17 = statSync2(path);
+    return stat17.isFile() ? `${stat17.ino}-${stat17.size}-${stat17.mtimeMs}` : void 0;
+  } catch {
+    return void 0;
+  }
+}
+
 // packages/plugin/src/control-runtime.ts
 import { hostname as hostname4 } from "node:os";
 
@@ -107335,7 +108182,7 @@ function isRecord13(value) {
 
 // packages/plugin/src/acp/backend-installer.ts
 import { execFile as execFile3, execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync, constants as constants2, accessSync, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync2, constants as constants2, accessSync, statSync as statSync3 } from "node:fs";
 import { access, stat as stat5 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname7, join as join9, posix as posix2, win32 as win323 } from "node:path";
@@ -110994,6 +111841,9 @@ var CodexApprovalTurnCoordinator = class {
         return { claimed: true, claimedOwner: nextOwner };
       }
       if (owner.connectionId !== connectionId && owner.peerDeviceId !== peerDeviceId) {
+        if (process.env.DSH_REMOTE_CODEX_SHARED_INTERRUPT === "1" && turnId !== void 0 && owner.turnId === turnId && this.deps.getPeer(connectionId)?.hasThreadSubscription(threadId)) {
+          return { claimed: false, claimedOwner: owner };
+        }
         throw new RpcError("CODEX_TURN_OWNED", "Only the connection that started this Codex turn can interrupt it.");
       }
       if (owner.connectionId !== connectionId) {
@@ -111007,6 +111857,9 @@ var CodexApprovalTurnCoordinator = class {
       return { claimed: false, claimedOwner: this.turnOwners.get(threadId) };
     }
     if (owner !== void 0 && owner.connectionId !== connectionId && owner.peerDeviceId !== peerDeviceId) {
+      if (method === "turn/steer" && process.env.DSH_REMOTE_CODEX_SHARED_STEER === "1" && turnId !== void 0 && owner.turnId === turnId && this.deps.getPeer(connectionId)?.hasThreadSubscription(threadId)) {
+        return { claimed: false, claimedOwner: owner };
+      }
       throw new RpcError("CODEX_TURN_OWNED", "Another Remote connection owns the active Codex turn.");
     }
     if (owner?.connectionId === connectionId) return { claimed: false, claimedOwner: owner };
@@ -111410,7 +112263,7 @@ var CodexApprovalTurnCoordinator = class {
 };
 
 // packages/plugin/src/codex/binary-discovery.ts
-import { accessSync as accessSync2, constants as constants3, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync, statSync as statSync3 } from "node:fs";
+import { accessSync as accessSync2, constants as constants3, existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync2, statSync as statSync4 } from "node:fs";
 import { access as access2, readdir as readdir3, readFile as readFile8, stat as stat6 } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
 import { isAbsolute as isAbsolute5, join as join10 } from "node:path";
@@ -112025,6 +112878,7 @@ var imageInput = external_exports.object({
 }).strict();
 var input3 = external_exports.array(external_exports.union([textInput, imageInput])).min(1).max(16);
 var permissionPreset = external_exports.enum(["workspace-write", "danger-full-access"]);
+var codexReasoningEffort = external_exports.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]);
 var projectRoot = external_exports.object({
   path: external_exports.string().min(1).max(4096)
 }).strict();
@@ -112040,6 +112894,7 @@ var turnWindow = external_exports.union([
 ]);
 var schemas2 = {
   "account/read": external_exports.object({ refreshToken: external_exports.literal(false).optional() }).strict(),
+  "account/rateLimits/read": external_exports.object({}).strict(),
   "model/list": external_exports.object({
     cursor: cursor2,
     limit: external_exports.number().int().min(1).max(100).optional(),
@@ -112087,6 +112942,7 @@ var schemas2 = {
   }).strict(),
   "thread/start": external_exports.object({
     cwd: external_exports.string().min(1).max(4096),
+    projectId: id4.optional(),
     model: external_exports.string().min(1).max(128).optional(),
     personality: external_exports.string().min(1).max(64).optional(),
     permissionPreset: permissionPreset.optional()
@@ -112111,13 +112967,14 @@ var schemas2 = {
   }).strict().refine((params) => params.objective !== void 0 || params.status !== void 0),
   "thread/goal/clear": external_exports.object({ threadId: id4, origin: external_exports.literal("user") }).strict(),
   "thread/archive": external_exports.object({ threadId: id4 }).strict(),
+  "thread/delete": external_exports.object({ threadId: id4 }).strict(),
   "thread/unarchive": external_exports.object({ threadId: id4 }).strict(),
   "thread/unsubscribe": external_exports.object({ threadId: id4 }).strict(),
   "turn/start": external_exports.object({
     threadId: id4,
     input: input3,
     model: external_exports.string().min(1).max(128).optional(),
-    effort: external_exports.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional(),
+    effort: codexReasoningEffort.optional(),
     summary: external_exports.enum(["auto", "concise", "detailed", "none"]).optional(),
     personality: external_exports.string().min(1).max(64).optional(),
     permissionPreset: permissionPreset.optional()
@@ -112182,7 +113039,7 @@ function imageLengthInFrame(method, params) {
   }
   return total;
 }
-function encodeImageFrameParts(event2, data2, limit) {
+function encodeImageFrameParts(event2, data2, limit2) {
   const { method, params } = data2.frame;
   const id7 = randomUUID16();
   const meta3 = imageFragmentSchema.safeParse({ method, id: id7, index: 0, count: 2 }).data;
@@ -112192,8 +113049,8 @@ function encodeImageFrameParts(event2, data2, limit) {
   const json2 = JSON.stringify(params);
   if (!json2 || json2.length > MAX_IMAGE_FRAME_LENGTH) return;
   const envelope = encodeMessage(createEvent(event2, { ...data2, frame: { method, params: null } })).length;
-  if (Buffer4.byteLength(json2) - imageChars + envelope > limit) return;
-  const size2 = Math.min(1024 * 1024, Math.floor((limit - envelope - 256) / 3));
+  if (Buffer4.byteLength(json2) - imageChars + envelope > limit2) return;
+  const size2 = Math.min(1024 * 1024, Math.floor((limit2 - envelope - 256) / 3));
   if (size2 <= 0) return;
   const count = Math.ceil(json2.length / size2);
   if (count < 2 || count > MAX_IMAGE_FRAME_PARTS) return;
@@ -112206,13 +113063,13 @@ function encodeImageFrameParts(event2, data2, limit) {
     };
     const message = createEvent(event2, part);
     const bytes = encodeMessage(message);
-    if (bytes.byteLength > limit) return;
+    if (bytes.byteLength > limit2) return;
     parts.push({ data: part, encoded: { message, bytes } });
   }
   return parts;
 }
-function imageFrameParts(event2, data2, limit) {
-  return encodeImageFrameParts(event2, data2, limit)?.map((part) => part.data);
+function imageFrameParts(event2, data2, limit2) {
+  return encodeImageFrameParts(event2, data2, limit2)?.map((part) => part.data);
 }
 
 // packages/plugin/src/filter-history-tools.ts
@@ -112370,8 +113227,8 @@ var STRING_FIELDS = ["botId", "name", "text", "kind", "via", "code", "status", "
 var LABEL_FIELDS = /* @__PURE__ */ new Set(["botId", "name", "kind", "via", "code", "status", "color", "cause", "helper", "stopReason"]);
 var NUMBER_FIELDS = ["time", "duration", "count", "limit"];
 var object2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-function compactString(value, limit) {
-  return value.length > limit ? { value: value.slice(0, limit), truncated: true } : { value, truncated: false };
+function compactString(value, limit2) {
+  return value.length > limit2 ? { value: value.slice(0, limit2), truncated: true } : { value, truncated: false };
 }
 function compactPresented(raw) {
   if (!Array.isArray(raw)) return { truncated: false };
@@ -112453,8 +113310,8 @@ function compactBotRound(text) {
     for (const field of STRING_FIELDS) {
       const value = entry2[field];
       if (typeof value !== "string") continue;
-      const limit = LABEL_FIELDS.has(field) ? LIMITS.label : LIMITS.text;
-      const bounded = compactString(value, limit);
+      const limit2 = LABEL_FIELDS.has(field) ? LIMITS.label : LIMITS.text;
+      const bounded = compactString(value, limit2);
       reply[field] = bounded.value;
       if (bounded.truncated) truncated = true;
     }
@@ -113136,15 +113993,15 @@ var CodexPeerBridge = class {
     }
   }
   async publishFrame(data2) {
-    const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+    const limit2 = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
     const eventMessage = createEvent("codex.app.frame", data2);
     const encodedEvent = encodeMessage(eventMessage);
-    if (encodedEvent.byteLength <= limit) {
+    if (encodedEvent.byteLength <= limit2) {
       this.requireOpen();
       await publishWithEncoded(this.publish, "codex.app.frame", data2, { message: eventMessage, bytes: encodedEvent });
       return true;
     }
-    const parts = encodeImageFrameParts("codex.app.frame", data2, limit);
+    const parts = encodeImageFrameParts("codex.app.frame", data2, limit2);
     if (!parts) return false;
     for (const part of parts) {
       this.requireOpen();
@@ -113156,10 +114013,10 @@ var CodexPeerBridge = class {
     if (this.closed) return;
     for (const [streamId, opening] of this.openingStreams) {
       if (opening.threadId !== threadId) continue;
-      const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+      const limit2 = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
       const bytes = encodeMessage(createEvent("codex.app.frame", { streamId, frame })).byteLength;
-      if (bytes > limit) {
-        if (opening.stagedImageBytes + bytes > MAX_IMAGE_FRAME_LENGTH || !imageFrameParts("codex.app.frame", { streamId, frame }, limit)) {
+      if (bytes > limit2) {
+        if (opening.stagedImageBytes + bytes > MAX_IMAGE_FRAME_LENGTH || !imageFrameParts("codex.app.frame", { streamId, frame }, limit2)) {
           opening.truncated = true;
           this.logger?.warn("Skipped oversized live Codex frame while stream is opening", { streamId, method: frame.method });
           continue;
@@ -116583,7 +117440,7 @@ var CodexWorkspaceAuthorityService = class {
       throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "The Codex thread is not available through this Remote Host.");
     }
   }
-  async requireCodexWorkspacePath(path) {
+  async requireCodexWorkspacePath(path, projectId) {
     await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
     if (!isAbsolute7(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
@@ -116603,8 +117460,12 @@ var CodexWorkspaceAuthorityService = class {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     await assertAllowedWorkspacePath(candidate, CODEX_PATH_GUARD_OPTIONS);
-    const paths = await this.listCodexWorkspacePaths();
-    for (const root2 of paths.values()) {
+    const authority = await this.readWorkspaceAuthority();
+    const roots = projectId === void 0 ? authority.roots : authority.projectRoots.get(projectId);
+    if (roots === void 0) {
+      throw new RpcError("CODEX_PROJECT_NOT_FOUND", "The selected Codex project is no longer available.");
+    }
+    for (const root2 of roots) {
       try {
         if (!containsCodexPath(resolve6(root2), lexicalCandidate)) continue;
         const canonicalRoot = await realpath4(root2);
@@ -116670,6 +117531,7 @@ var CodexWorkspaceAuthorityService = class {
   async readWorkspaceAuthorityUncached(listedThreads) {
     const pathCheckCache = /* @__PURE__ */ new Map();
     const projectIds = /* @__PURE__ */ new Set();
+    const projectRoots = /* @__PURE__ */ new Map();
     const roots = [];
     let cursor3;
     try {
@@ -116682,8 +117544,10 @@ var CodexWorkspaceAuthorityService = class {
           pathCheckCache
         );
         for (const project2 of result.data) {
+          const paths = project2.roots.map((root2) => root2.path);
           projectIds.add(project2.id);
-          roots.push(...project2.roots.map((root2) => root2.path));
+          projectRoots.set(project2.id, paths);
+          roots.push(...paths);
         }
         cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
         if (cursor3 === void 0) break;
@@ -116691,7 +117555,7 @@ var CodexWorkspaceAuthorityService = class {
     } catch (error62) {
       if (!isProjectListFallbackError(error62)) throw error62;
     }
-    if (roots.length > 0) return { projectIds, roots };
+    if (roots.length > 0) return { projectIds, projectRoots, roots };
     const threads = listedThreads ?? [];
     if (listedThreads === void 0) {
       for await (const page of this.threadPages()) threads.push(...page);
@@ -116703,7 +117567,7 @@ var CodexWorkspaceAuthorityService = class {
     for (let index = 0; index < derivedPaths.length; index += 1) {
       if (derivedAllowed[index] === true) roots.push(derivedPaths[index]);
     }
-    return { projectIds, roots };
+    return { projectIds, projectRoots, roots };
   }
   async readKnownThreadUncached(threadId) {
     const authority = await this.readWorkspaceAuthority();
@@ -116769,12 +117633,6 @@ var CodexWorkspaceAuthorityService = class {
       }
     }
     throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
-  }
-  async listCodexWorkspacePaths() {
-    const paths = /* @__PURE__ */ new Map();
-    const authority = await this.readWorkspaceAuthority();
-    for (const root2 of authority.roots) paths.set(normalizeCodexPathForCompare(root2), root2);
-    return paths;
   }
 };
 function isAllowedCodexWorkspacePath(path, cache) {
@@ -116886,11 +117744,6 @@ function containsCodexPath(root2, candidate) {
   const rel = posix4.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
   return rel === "" || rel !== ".." && !rel.startsWith("../") && !posix4.isAbsolute(rel);
 }
-function normalizeCodexPathForCompare(path) {
-  const normalized = normalizeAbsoluteCodexPath(path);
-  if (normalized !== void 0) return normalized.normalized;
-  return path.replace(/[\\/]+$/u, "") || path;
-}
 function codexDirectoryCrumbs(root2, path) {
   const crumbs2 = [{ name: basename7(root2) || root2, path: root2, hidden: false }];
   const remainder = relative2(root2, path);
@@ -116950,10 +117803,13 @@ async function handleSessionHistory(ctx, connectionId, params, assertCurrent, di
   const threadId = params.threadId;
   const latestHistory = params.beforeSeq === void 0 && params.throughSeq === void 0;
   const watermark = latestHistory ? ctx.frameBuffer.currentSeq() : void 0;
-  const thread = await ctx.historyReader.readThreadForHistory(connectionId, threadId, () => {
+  const savedThread = await ctx.historyReader.readThreadForHistory(connectionId, threadId, () => {
     diagnosticScope.authorized = true;
   });
   assertCurrent();
+  const ownerTurnId = ctx.approvalsAndTurns.getTurnOwner(threadId)?.turnId;
+  const status2 = savedThread.status;
+  const thread = ownerTurnId !== void 0 && (ctx.threadLifecycle.isActive(threadId) || isRecord16(status2) && status2.type === "active") ? withLiveCodexTurn(savedThread, ownerTurnId) : savedThread;
   if (isRecord16(thread.status) && thread.status.type === "notLoaded") ctx.rememberPermission(threadId, void 0);
   if (watermark !== void 0) ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark);
   let page;
@@ -116979,7 +117835,6 @@ async function handleSessionHistory(ctx, connectionId, params, assertCurrent, di
     }
     throw error62;
   }
-  const activeTurnId2 = typeof page.activeTurnId === "string" ? page.activeTurnId : ctx.approvalsAndTurns.getTurnOwner(threadId)?.turnId;
   let goalActive = ctx.getThreadGoalActive(threadId);
   if (latestHistory && goalActive === void 0) {
     const snapshot2 = await ctx.readThreadGoal(threadId);
@@ -116989,9 +117844,18 @@ async function handleSessionHistory(ctx, connectionId, params, assertCurrent, di
   return {
     ...page,
     ...goalActive === void 0 ? {} : { goalActive },
-    ...activeTurnId2 === void 0 ? {} : { activeTurnId: activeTurnId2 },
     ...ctx.getPermissionSnapshot(threadId)
   };
+}
+function withLiveCodexTurn(thread, turnId) {
+  const turns = Array.isArray(thread.turns) ? thread.turns.filter(isRecord16) : [];
+  if (turns.some((turn) => turn.status === "inProgress" || turn.status === "running")) return thread;
+  const tail = turns.at(-1);
+  if (tail?.id === turnId && tail.status === "interrupted" && tail.completedAt == null && tail.error == null) {
+    return { ...thread, turns: [...turns.slice(0, -1), { ...tail, status: "inProgress" }] };
+  }
+  if (turns.some((turn) => turn.id === turnId)) return thread;
+  return { ...thread, turns: [...turns, { id: turnId, status: "inProgress", startedAt: Date.now(), items: [] }] };
 }
 async function handleSessionAttachment(ctx, connectionId, params, _assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
@@ -117021,7 +117885,8 @@ async function handleThreadList(ctx, _connectionId, params) {
 }
 async function handleThreadStart(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const attached = ctx.hasPeer(connectionId);
-  const cwd2 = await ctx.workspaceAuthority.requireCodexWorkspacePath(params.cwd);
+  const projectId = params.projectId;
+  const cwd2 = await ctx.workspaceAuthority.requireCodexWorkspacePath(params.cwd, projectId);
   assertCurrent();
   diagnosticScope.authorized = true;
   const permission = codexPermission(params, "workspace-write");
@@ -117223,10 +118088,31 @@ async function handleThreadSimpleMutation(method, ctx, connectionId, params, ass
   }
   return result;
 }
+async function handleThreadDelete(ctx, connectionId, params, assertCurrent, diagnosticScope) {
+  const threadId = params.threadId;
+  const allowed = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
+  const status2 = allowed.thread.status;
+  if (isRecord16(status2) && status2.type === "active" || ctx.threadLifecycle.isActive(threadId) || ctx.approvalsAndTurns.getTurnOwner(threadId) || ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId) || ctx.deletingThreads.has(threadId)) {
+    throw new RpcError("CODEX_THREAD_BUSY", "Wait until the CodeX session is idle to delete it.");
+  }
+  ctx.deletingThreads.add(threadId);
+  try {
+    const result = await ctx.callUpstream("thread/delete", { threadId });
+    assertCurrent();
+    if (!isRecord16(result)) throw new RpcError("CODEX_INVALID_RESPONSE", "CodeX did not confirm the deletion.");
+    ctx.threadLifecycle.closed(threadId);
+    ctx.frameBuffer.deleteThread(threadId);
+    return { deleted: true };
+  } finally {
+    ctx.deletingThreads.delete(threadId);
+  }
+}
 async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
   assertCurrent();
+  if (ctx.deletingThreads.has(threadId)) throw new RpcError("CODEX_THREAD_BUSY", "This CodeX session is being deleted.");
   if (ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
     const currentOwner = ctx.approvalsAndTurns.getTurnOwner(threadId);
     const peerDeviceId = ctx.getPeerDeviceId(connectionId);
@@ -117276,7 +118162,7 @@ async function handleTurnSteer(ctx, connectionId, params, assertCurrent, diagnos
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
   assertCurrent();
-  const claim2 = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, "turn/steer");
+  const claim2 = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, "turn/steer", params.expectedTurnId);
   try {
     const result = await ctx.callUpstream("turn/steer", codexPermission(params).params);
     assertCurrent();
@@ -117315,6 +118201,7 @@ async function handleTurnInterrupt(ctx, connectionId, params, assertCurrent, dia
 var CODEX_RPC_HANDLERS = {
   // Account & Project
   "account/read": handleAccountRead,
+  "account/rateLimits/read": async (ctx) => projectCodexWeeklyQuota(await ctx.callUpstream("account/rateLimits/read", {})),
   "model/list": handleModelList,
   "project/list": handleProjectList,
   "project/update": (ctx, _c, params, assertCurrent) => handleProjectMutation("project/update", ctx, params, assertCurrent),
@@ -117336,6 +118223,7 @@ var CODEX_RPC_HANDLERS = {
   "thread/goal/set": (ctx, c, params, assertCurrent, scope3) => handleThreadGoal("thread/goal/set", ctx, c, params, assertCurrent, scope3),
   "thread/goal/clear": (ctx, c, params, assertCurrent, scope3) => handleThreadGoal("thread/goal/clear", ctx, c, params, assertCurrent, scope3),
   "thread/archive": (ctx, c, params, assertCurrent, scope3) => handleThreadSimpleMutation("thread/archive", ctx, c, params, assertCurrent, scope3),
+  "thread/delete": handleThreadDelete,
   "thread/unarchive": (ctx, c, params, assertCurrent, scope3) => handleThreadSimpleMutation("thread/unarchive", ctx, c, params, assertCurrent, scope3),
   "thread/unsubscribe": handleThreadUnsubscribe,
   // Turn Mutation
@@ -117541,6 +118429,7 @@ var CodexRemoteDomain = class {
       frameBuffer: this.frameBuffer,
       approvalsAndTurns: this.approvalsAndTurns,
       threadLifecycle: this.threadLifecycle,
+      deletingThreads: /* @__PURE__ */ new Set(),
       rememberThread: (connectionId, threadId, releaseDetached) => this.rememberThread(connectionId, threadId, releaseDetached),
       rememberThreadMeta: (threadId, thread, cwd2) => this.rememberThreadMeta(threadId, codexThreadMeta(thread, cwd2)),
       rememberPermission: (threadId, value) => this.rememberPermission(threadId, value),
@@ -118107,13 +118996,14 @@ var CodexRemoteDomain = class {
     if (message.method === "thread/status/changed" && threadId !== void 0 && isRecord16(message.params) && isRecord16(message.params.status) && message.params.status.type === "notLoaded") {
       this.permissionPresets.delete(threadId);
     }
-    if (message.method === "thread/closed" && threadId !== void 0) {
+    if ((message.method === "thread/closed" || message.method === "thread/deleted") && threadId !== void 0) {
       this.pendingTaskNames.delete(threadId);
       this.threadMeta.delete(threadId);
       const releasing = this.threadLifecycle.isReleasing(threadId);
       this.approvalsAndTurns.clearTurnOwner(threadId);
       this.approvalsAndTurns.declineApprovalsForThreadSync(threadId);
       this.threadLifecycle.closed(threadId);
+      if (message.method === "thread/deleted") this.lastConfirmedPresets.delete(threadId);
       this.attention?.onSessionRemoved("codex", `codex:${threadId}`);
       if (!releasing) this.frameBuffer.deleteThread(threadId);
     }
@@ -118187,8 +119077,15 @@ var CodexRemoteDomain = class {
   }
   rememberPermission(threadId, value) {
     const preset = codexPermissionPresetFromResponse(value);
-    if (preset === void 0) this.permissionPresets.delete(threadId);
-    else {
+    if (preset === void 0) {
+      this.permissionPresets.delete(threadId);
+      if (isRecord16(value)) {
+        const settings = isRecord16(value.threadSettings) ? value.threadSettings : value;
+        if (settings.approvalPolicy !== void 0 && (settings.sandboxPolicy ?? settings.sandbox) !== void 0) {
+          this.lastConfirmedPresets.delete(threadId);
+        }
+      }
+    } else {
       this.permissionPresets.set(threadId, preset);
       setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES);
     }
@@ -121282,9 +122179,9 @@ var WorkspaceBridge = class {
       const binary = endpoint === "workspaceFiles/readBytes";
       if (!binary && info.size > MAX_READ_BYTES) throw this.scopeError("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", { reason: "too-large" });
       const offset2 = readOffset(args);
-      const limit = readLimit(args);
+      const limit2 = readLimit(args);
       const start = binary ? offset2 : 0;
-      const capacity = binary ? Math.min(limit, Math.max(0, info.size - start)) : info.size + 1;
+      const capacity = binary ? Math.min(limit2, Math.max(0, info.size - start)) : info.size + 1;
       const file2 = await open6(target3, "r");
       let bytes;
       try {
@@ -121328,7 +122225,7 @@ var WorkspaceBridge = class {
         let pageStart = 0;
         let pageEnd = 0;
         let lines = 0;
-        for (let line = 1; pageEnd < text.length && lines < limit; line++) {
+        for (let line = 1; pageEnd < text.length && lines < limit2; line++) {
           const newline = text.indexOf("\n", pageEnd);
           pageEnd = newline === -1 ? text.length : newline + 1;
           if (line < lineOffset) pageStart = pageEnd;
@@ -121336,7 +122233,7 @@ var WorkspaceBridge = class {
         }
         return { ok: true, value: { absolutePath, version: version3, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } };
       }
-      const slice = text.slice(offset2, offset2 + limit);
+      const slice = text.slice(offset2, offset2 + limit2);
       return { ok: true, value: { absolutePath, version: version3, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
     } catch (error62) {
       if (error62 instanceof RpcError) throw error62;
@@ -121819,10 +122716,10 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       if (evictKey === void 0) break;
       this.clearLoadSuppression(evictKey);
     }
-    const ttl = Math.min(Math.max(timeoutMs ?? DEFAULT_LOAD_TOMBSTONE_TTL_MS, DEFAULT_LOAD_TOMBSTONE_TTL_MS), MAX_LOAD_TOMBSTONE_TTL_MS);
+    const ttl2 = Math.min(Math.max(timeoutMs ?? DEFAULT_LOAD_TOMBSTONE_TTL_MS, DEFAULT_LOAD_TOMBSTONE_TTL_MS), MAX_LOAD_TOMBSTONE_TTL_MS);
     const timer2 = setTimeout(() => {
       this.clearLoadSuppression(sessionId, gen);
-    }, ttl);
+    }, ttl2);
     timer2.unref?.();
     this.loadSuppressions.set(sessionId, { gen, timer: timer2 });
   }
@@ -124514,7 +125411,7 @@ var COUNTED_HISTORY_EVENT_TYPES = /* @__PURE__ */ new Set([
   "developer/message"
 ]);
 function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HISTORY_PAGE_MESSAGES) {
-  const limit = Math.max(1, Math.min(MAX_ACP_HISTORY_PAGE_MESSAGES, Math.floor(maxMessages)));
+  const limit2 = Math.max(1, Math.min(MAX_ACP_HISTORY_PAGE_MESSAGES, Math.floor(maxMessages)));
   const cutoff = beforeSeq === void 0 ? events.length : events.findIndex((row) => {
     const seq = acpHistoryEventSeq(row);
     return seq !== void 0 && seq >= beforeSeq;
@@ -124532,7 +125429,7 @@ function sliceAcpHistoryEvents(events, beforeSeq, maxMessages = DEFAULT_ACP_HIST
   }
   const neededToolCalls = /* @__PURE__ */ new Set();
   for (let index = pool.length - 1; index >= 0; index -= 1) {
-    if (visibleCount >= limit && neededToolCalls.size === 0) break;
+    if (visibleCount >= limit2 && neededToolCalls.size === 0) break;
     startIndex = index;
     const inner = innerEvent(pool[index]);
     const type = typeof inner?.type === "string" ? inner.type : "";
@@ -124593,7 +125490,7 @@ function isRecord25(value) {
 import { Buffer as Buffer12 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
 import { isAbsolute as isAbsolute12, join as join16, relative as relative6, resolve as resolve9, sep as sep4 } from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 import { homedir as homedir7 } from "node:os";
 import { createRequire as createRequire3 } from "node:module";
 var nodeRequire = createRequire3(import.meta.url);
@@ -124879,7 +125776,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
   }
   const baseDir = options.baseDir ?? join16(homedir7(), ".gemini/antigravity-cli/brain");
   const rawMaxMessages = options.maxMessages;
-  const limit = typeof rawMaxMessages === "number" && Number.isFinite(rawMaxMessages) ? Math.max(1, Math.min(MAX_TRANSCRIPT_PAGE_MESSAGES, Math.floor(rawMaxMessages))) : DEFAULT_TRANSCRIPT_PAGE_MESSAGES;
+  const limit2 = typeof rawMaxMessages === "number" && Number.isFinite(rawMaxMessages) ? Math.max(1, Math.min(MAX_TRANSCRIPT_PAGE_MESSAGES, Math.floor(rawMaxMessages))) : DEFAULT_TRANSCRIPT_PAGE_MESSAGES;
   const maxPageBytes = options.maxPageBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
   const readImage = options.readImage ?? readAgyImage;
   let handle;
@@ -124898,7 +125795,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
       }
       const parsed = parseTranscriptLine(rawLine.offset, rawLine.text);
       if (!parsed) continue;
-      if (visibleCount >= limit) {
+      if (visibleCount >= limit2) {
         hasMore = true;
         break;
       }
@@ -125036,7 +125933,7 @@ async function discoverAntigravityWorkspaces(dbPath = join16(homedir7(), ".gemin
         for (const u of uris) {
           if (typeof u === "string" && u.startsWith("file://")) {
             try {
-              const p = fileURLToPath3(u);
+              const p = fileURLToPath4(u);
               const imageRelative = relative6(AGY_IMAGE_ROOT, p);
               const imageCache = imageRelative === "" || !isAbsolute12(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
               if (!imageCache) paths.add(p);
@@ -125079,7 +125976,7 @@ async function readTranscriptSummary(baseDir, conversationId) {
     return void 0;
   }
 }
-async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain"), dbPath = join16(homedir7(), ".gemini/antigravity-cli/conversation_summaries.db")) {
+async function discoverAntigravitySessions(workspacePath, limit2 = 30, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain"), dbPath = join16(homedir7(), ".gemini/antigravity-cli/conversation_summaries.db")) {
   const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve9(workspacePath);
   try {
     await fs3.stat(dbPath);
@@ -125103,7 +126000,7 @@ async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = 
         updatedAt: time3
       });
     }
-    return summaries.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
+    return summaries.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit2);
   } catch {
   }
   if (requestedWorkspace !== void 0) return [];
@@ -125144,7 +126041,7 @@ async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = 
     }
   }
   results.sort((a, b) => b.updatedAt - a.updatedAt);
-  return results.slice(0, limit);
+  return results.slice(0, limit2);
 }
 function workspaceMatches(rawUris, requestedWorkspace) {
   if (rawUris === void 0) return false;
@@ -125153,7 +126050,7 @@ function workspaceMatches(rawUris, requestedWorkspace) {
     return Array.isArray(uris) && uris.some((uri) => {
       if (typeof uri !== "string") return false;
       try {
-        return resolve9(fileURLToPath3(uri)) === requestedWorkspace;
+        return resolve9(fileURLToPath4(uri)) === requestedWorkspace;
       } catch {
         return false;
       }
@@ -125174,7 +126071,7 @@ async function transcriptPath(baseDir, conversationId) {
 }
 
 // packages/plugin/src/acp/catalog-cwd.ts
-import { fileURLToPath as fileURLToPath4 } from "node:url";
+import { fileURLToPath as fileURLToPath5 } from "node:url";
 function catalogCwdCandidates(rawCwd, platform3 = process.platform) {
   if (typeof rawCwd !== "string" || rawCwd.length === 0 || rawCwd.includes("\0")) return [];
   if (/^file:\/\//i.test(rawCwd)) {
@@ -125215,7 +126112,7 @@ function fileUriCandidates(rawCwd, platform3) {
   if (url2.protocol !== "file:" || url2.search !== "" || url2.hash !== "") return [];
   if (url2.hostname !== "" && url2.hostname.toLowerCase() !== "localhost") return [];
   try {
-    const converted = fileURLToPath4(url2, { windows: platform3 === "win32" });
+    const converted = fileURLToPath5(url2, { windows: platform3 === "win32" });
     if (converted.includes("\0")) return [];
     if (platform3 === "win32" && /^[A-Za-z]:$/.test(converted)) {
       return [`${converted}\\`];
@@ -125515,8 +126412,8 @@ var AcpPeerBridge = class {
       });
     }
     const inbound = prepared ?? this.prepareInbound(sessionId, frame, replayed);
-    const limit = this.maxSecureMessageBytes();
-    const parts = inbound.encoded.bytes.byteLength <= limit ? [inbound] : encodeImageFrameParts("agent.acp.frame", inbound.data, limit);
+    const limit2 = this.maxSecureMessageBytes();
+    const parts = inbound.encoded.bytes.byteLength <= limit2 ? [inbound] : encodeImageFrameParts("agent.acp.frame", inbound.data, limit2);
     if (!parts) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId);
@@ -126429,7 +127326,7 @@ var AcpRemoteGateway = class {
       return results;
     }
     if (call2.method === "dsh/sessionList") {
-      const limit = typeof call2.params.limit === "number" ? call2.params.limit : 30;
+      const limit2 = typeof call2.params.limit === "number" ? call2.params.limit : 30;
       const offset2 = Number(call2.params.offset ?? 0);
       const path = String(call2.params.path || "");
       const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
@@ -126440,8 +127337,8 @@ var AcpRemoteGateway = class {
           this.requireAcp("antigravity").prewarmSession?.(cwd3);
         }
         const paged = call2.params.offset !== void 0;
-        const found = await discoverAntigravitySessions(path, offset2 + limit + (paged ? 1 : 0));
-        const items = found.slice(offset2, offset2 + limit);
+        const found = await discoverAntigravitySessions(path, offset2 + limit2 + (paged ? 1 : 0));
+        const items = found.slice(offset2, offset2 + limit2);
         const cwd2 = path ? await this.requireExistingDirectory(path) : void 0;
         assertCurrent();
         if (cwd2) {
@@ -126466,7 +127363,7 @@ var AcpRemoteGateway = class {
         }
         this.logger.info("ACP session list fetched", { count: items.length });
         return {
-          ...paged ? { hasMore: found.length > offset2 + limit } : {},
+          ...paged ? { hasMore: found.length > offset2 + limit2 } : {},
           items: items.map((item) => ({
             ...item,
             ...cwd2 ? { cwd: cwd2 } : {},
@@ -126491,8 +127388,8 @@ var AcpRemoteGateway = class {
         sessions.sort((a, b) => (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0) || a.sessionId.localeCompare(b.sessionId));
         const pinnedSessionIds = await this.workspaceStore.getPinnedSessions(backend);
         return {
-          ...call2.params.offset === void 0 ? {} : { hasMore: sessions.length > offset2 + limit },
-          items: sessions.slice(offset2, offset2 + limit).map((item) => ({
+          ...call2.params.offset === void 0 ? {} : { hasMore: sessions.length > offset2 + limit2 },
+          items: sessions.slice(offset2, offset2 + limit2).map((item) => ({
             conversationId: item.sessionId,
             title: titles.get(item.sessionId) ?? item.title ?? "Untitled Session",
             ...titles.has(item.sessionId) ? { titleOverridden: true } : {},
@@ -129400,15 +130297,15 @@ var PluginControlRuntime = class {
     if (filter !== void 0 && filter !== "all" && filter !== "warn") {
       throw new ClientModeError("INVALID_MESSAGE", "The log filter must be all or warn.");
     }
-    const limit = value.limit;
-    if (limit !== void 0 && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 1e3)) {
+    const limit2 = value.limit;
+    if (limit2 !== void 0 && (typeof limit2 !== "number" || !Number.isInteger(limit2) || limit2 < 1 || limit2 > 1e3)) {
       throw new ClientModeError("INVALID_MESSAGE", "The log limit must be an integer between 1 and 1000.");
     }
     const logLevel = this.currentLogLevel();
     if (this.logStore === void 0) {
       return { logLevel, entries: [], totalBuffered: 0 };
     }
-    const snapshot2 = await this.logStore.snapshot({ filter, limit });
+    const snapshot2 = await this.logStore.snapshot({ filter, limit: limit2 });
     return { logLevel, ...snapshot2 };
   }
   async clearLogs() {
@@ -130199,10 +131096,10 @@ var HostLogStore = class {
   async snapshot(options = {}) {
     await this.initPromise.catch(() => void 0);
     const filter = options.filter ?? "all";
-    const limit = Math.min(this.maxEntries, Math.max(1, options.limit ?? 500));
+    const limit2 = Math.min(this.maxEntries, Math.max(1, options.limit ?? 500));
     const combined = this.combinedEntries();
     const filtered = filter === "warn" ? combined.filter((entry2) => entry2.level === "warn" || entry2.level === "error") : combined;
-    const entries = filtered.length > limit ? filtered.slice(-limit) : filtered;
+    const entries = filtered.length > limit2 ? filtered.slice(-limit2) : filtered;
     return {
       entries,
       totalBuffered: combined.length,
@@ -131784,8 +132681,8 @@ function failure3(code) {
 }
 function decodeChunk(value) {
   const data2 = typeof value === "string" ? Buffer.from(value, "base64") : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-  const limit = typeof value === "string" ? WORKSPACE_UPLOAD_CHUNK : BINARY_UPLOAD_CHUNK_BYTES;
-  if (data2.length === 0 || data2.length > limit) throw failure3("UPLOAD_INVALID_CHUNK");
+  const limit2 = typeof value === "string" ? WORKSPACE_UPLOAD_CHUNK : BINARY_UPLOAD_CHUNK_BYTES;
+  if (data2.length === 0 || data2.length > limit2) throw failure3("UPLOAD_INVALID_CHUNK");
   if (typeof value === "string" && data2.toString("base64") !== value) throw failure3("UPLOAD_INVALID_CHUNK");
   return data2;
 }
@@ -131962,21 +132859,21 @@ var ConnectionController = class {
       const response = await connection.router.handle(message);
       if (!this.isActive(connection)) return;
       const encodedResponse = encodeMessage(response);
-      const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES;
-      if (encodedResponse.byteLength <= limit) {
+      const limit2 = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES;
+      if (encodedResponse.byteLength <= limit2) {
         await this.deliverToChannel(connection.channel, response, encodedResponse);
       } else {
         const endpoint = extractEndpoint(message);
         this.logger?.warn("host response exceeds secure channel", {
           endpoint,
           bytes: encodedResponse.byteLength,
-          limit
+          limit: limit2
         });
         const outbound = createRpcError(
           message.id,
           "RESPONSE_TOO_LARGE",
           "The Host response is too large for the secure Remote channel. Request a smaller page.",
-          { maxBytes: limit },
+          { maxBytes: limit2 },
           true
         );
         await connection.channel.send(outbound);
@@ -133779,7 +134676,8 @@ var HostServerConnection = class {
     this.logger.info("authenticated peer channel ready", {
       connectionId: shortId3(tunnel.connectionId),
       peerDeviceId: shortId3(tunnel.peer.deviceId),
-      transport: mode2
+      transport: mode2,
+      ...mode2 === "TURN" && tunnel.privateTurn === true ? { route: "private-turn" } : {}
     });
   }
   async resumePendingHandshake(tunnel) {
@@ -133833,10 +134731,13 @@ var HostServerConnection = class {
       this.logger.warn("webrtc offer ignored: no RTC backend available", { connectionId: shortId3(tunnel.connectionId) });
       return;
     }
-    let iceServers = [];
+    const [fallback, preferred] = privateTurnPreferences();
+    const usePrivateTurn = tunnel.preferredTransports.length === 2 && tunnel.preferredTransports[0] === fallback && tunnel.preferredTransports[1] === preferred;
+    const privateTurn = usePrivateTurn ? privateTurnForPeer(tunnel.peer.deviceId) : void 0;
+    let iceServers = privateTurn === void 0 ? [] : [privateTurn.server];
     let iceFetchFailed = false;
     try {
-      iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl);
+      if (privateTurn === void 0) iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl);
     } catch (error62) {
       iceFetchFailed = true;
       this.logger.warn("TURN credentials unavailable; trying direct candidates", {
@@ -133848,7 +134749,7 @@ var HostServerConnection = class {
     const fetchedIceServerCount = iceServers.length;
     const fetchedHasStun = hasStunIceServer(iceServers);
     if (!tunnel.preferredTransports.includes("turn")) iceServers = stunOnlyIceServers(iceServers);
-    warnIfNoStunIceServer(this.logger, iceServers, {
+    if (privateTurn === void 0) warnIfNoStunIceServer(this.logger, iceServers, {
       connectionId: shortId3(tunnel.connectionId),
       reason: iceFetchFailed ? "fetch-failed" : fetchedIceServerCount > 0 && !fetchedHasStun ? "no-stun" : void 0
     });
@@ -133856,6 +134757,7 @@ var HostServerConnection = class {
       role: "responder",
       factory: this.rtcFactory,
       iceServers,
+      ...privateTurn === void 0 ? {} : { iceTransportPolicy: "relay" },
       onSignal: (signal) => this.sendRtcSignal(tunnel, signal),
       negotiateTimeoutMs: this.webRtcNegotiateTimeoutMs,
       label: `host<-${tunnel.peer.deviceId}`,
@@ -133871,6 +134773,7 @@ var HostServerConnection = class {
       }
     });
     tunnel.rtc = rtc;
+    if (privateTurn !== void 0) tunnel.privateTurn = true;
     rtc.onMessage((data2) => tunnel.channel?.receive(void 0, data2));
     rtc.onClose(() => {
       void this.handleRtcFailed(tunnel, rtc, new RtcConnectError("RTC_CLOSED", "WebRTC data channel closed."));
@@ -134430,13 +135333,13 @@ var HostServerConnection = class {
     }
   }
   waitBeforeRetry() {
-    const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
-    this.logger.debug("server control reconnect scheduled", { delayMs: delay2 });
+    const delay3 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
+    this.logger.debug("server control reconnect scheduled", { delayMs: delay3 });
     return new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
         resolve13();
-      }, delay2);
+      }, delay3);
       this.retryWake = () => {
         clearTimeout(timer2);
         resolve13();
@@ -136046,6 +136949,14 @@ var HarnessRemoteBridge = class {
       this.lifetime.signal.throwIfAborted();
       return { ok: true, value: await this.hive.call(params.payload, this.logger) };
     }
+    if (this.hive && params.endpoint === "agentBackends/image") {
+      this.lifetime.signal.throwIfAborted();
+      try {
+        return { ok: true, value: await this.hive.image(params.payload) };
+      } catch {
+        throw new RpcError("METHOD_NOT_ALLOWED", "The requested Codex image is unavailable to this session.");
+      }
+    }
     if (!binaryWorkspaceRead && options?.additional !== false && !allowedEndpoints.has(params.endpoint) && isAdditionalRemoteRpcEndpointAllowed(params.endpoint, this.additionalAllowedEndpoints?.())) {
       const args = parseStrictArgsEnvelope(params.payload, "Invalid additional RPC arguments.");
       this.lifetime.signal.throwIfAborted();
@@ -136399,8 +137310,8 @@ var HarnessRemoteBridge = class {
     const mode2 = this.workspaceReadTransport?.mode?.();
     const member = this.workspaceReadTransport?.member?.();
     const networkLimit = workspaceUploadMaxBytes(mode2, member);
-    const limit = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit);
-    if (bytes > limit) {
+    const limit2 = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit);
+    if (bytes > limit2) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
   }
@@ -137923,17 +138834,192 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { randomUUID as randomUUID28 } from "node:crypto";
+import { randomUUID as randomUUID29 } from "node:crypto";
+
+// packages/plugin/src/hive/codex-events.ts
+var limit = 8 * 1024;
+var maxGoImageBytes = 2 * 1024 * 1024;
+function goCodexImages(content) {
+  return array2(content).map(record5).flatMap((block) => {
+    const attachment = record5(block.attachment);
+    const id7 = string4(attachment.attachmentId);
+    if (block.type !== "image" || !id7 || typeof attachment.bytes === "number" && attachment.bytes > maxGoImageBytes) return [];
+    return [{ id: id7, mediaType: attachment.mediaType, width: attachment.width, height: attachment.height, name: attachment.name }];
+  });
+}
+function goCodexEvent(event2) {
+  const data2 = record5(event2.data);
+  const message = record5(data2.message);
+  const view = event2.view?.view;
+  if (event2.type === "user/message") {
+    const id7 = string4(data2.id);
+    const text = array2(data2.content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("");
+    const images = goCodexImages(data2.content);
+    if (id7 && (text || images.length)) return {
+      type: "user.message",
+      id: id7,
+      anchor: id7,
+      source: "user",
+      text,
+      blocks: [],
+      ...images.length ? { images } : {}
+    };
+  }
+  if (event2.type === "assistant/message") {
+    const id7 = string4(message.id);
+    const blocks = array2(message.content).map(record5).flatMap((block) => {
+      const text = block.type === "reasoning" ? string4(data2.codexReasoningSummary) : string4(block.text);
+      return text && (block.type === "text" || block.type === "reasoning") ? [{ type: block.type, text }] : [];
+    });
+    const images = goCodexImages(message.content);
+    if (id7 && (blocks.length || images.length)) return {
+      type: "assistant.message",
+      canonical: true,
+      attemptId: id7,
+      anchor: id7,
+      blocks,
+      ...images.length ? { images } : {},
+      model: string4(record5(message.source).model)
+    };
+  }
+  if (event2.type === "tool/call") {
+    const callId2 = string4(data2.callId);
+    if (!callId2) return void 0;
+    const args = string4(data2.arguments);
+    const argsJson = args && args.length > limit ? JSON.stringify({ summary: args.slice(0, limit) }) : args;
+    return {
+      type: "tool.call",
+      callId: callId2,
+      name: string4(data2.name) ?? "codex.tool",
+      argsJson,
+      presentation: view && {
+        card: view.card,
+        title: view.title,
+        kind: view.kind,
+        cwd: view.cwd,
+        locations: array2(view.locations).slice(0, 40).map((location) => ({ path: string4(record5(location).path) }))
+      }
+    };
+  }
+  if (event2.type === "tool/result") {
+    const result = array2(message.content).map(record5).find((block) => block.type === "tool-result");
+    const callId2 = string4(result?.toolCallId) ?? string4(data2.callId) ?? string4(record5(message.source).callId);
+    if (!callId2) return void 0;
+    const text = array2(result?.content ?? message.content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("\n").slice(-limit);
+    const isError = result?.isError === true || message.isError === true || data2.isError === true;
+    const images = goCodexImages(result?.content);
+    return {
+      type: "tool.result",
+      callId: callId2,
+      text,
+      isError,
+      ...images.length ? { images } : {},
+      presentation: view && { card: view.card, title: view.title, exitCode: view.exitCode, signal: view.signal }
+    };
+  }
+  return void 0;
+}
+
+// packages/plugin/src/hive/codex-upload.ts
+import { randomUUID as randomUUID27 } from "node:crypto";
+var goFileChunkBytes = 2 * 1024 * 1024;
+var ttl = 12e4;
+var GoFileUploads = class {
+  pending = /* @__PURE__ */ new Map();
+  receive(key, name2, data2, more, upload) {
+    const now = Date.now();
+    for (const [id8, entry3] of this.pending) if (now - entry3.touched >= ttl) this.pending.delete(id8);
+    const id7 = upload ?? randomUUID27();
+    const prior = upload === void 0 ? void 0 : this.pending.get(id7);
+    if (upload !== void 0 && (!prior || prior.key !== key || prior.name !== name2)) throw new Error("upload-not-found");
+    if (!prior && more && this.pending.size >= 2) throw new Error("upload-busy");
+    const entry2 = prior ?? { key, name: name2, parts: [], bytes: 0, touched: now };
+    this.pending.delete(id7);
+    if ((data2 || more) && !isCanonicalBase64(data2)) throw new Error("invalid-chunk");
+    const part = Buffer.from(data2, "base64");
+    if (part.length > goFileChunkBytes || entry2.bytes + part.length > WORKSPACE_UPLOAD_BYTES) throw new Error("upload-too-large");
+    entry2.parts.push(part);
+    entry2.bytes += part.length;
+    entry2.touched = now;
+    if (more) {
+      this.pending.set(id7, entry2);
+      return { upload: id7 };
+    }
+    return { bytes: Buffer.concat(entry2.parts, entry2.bytes) };
+  }
+  forget(key) {
+    for (const [id7, entry2] of this.pending) if (entry2.key === key) this.pending.delete(id7);
+  }
+  clear() {
+    this.pending.clear();
+  }
+};
+
+// packages/plugin/src/hive/modes.ts
+var acpModes = external_exports.enum(["default", "plan", "auto", "acceptEdits", "accept-edits", "read-only", "agent", "ask", "build", "code"]);
+var codexModes = external_exports.enum(["auto", "full-access"]);
+var bypass = "bypassPermissions";
+var directMode = external_exports.union([acpModes, external_exports.literal("accept_edits"), external_exports.literal(bypass), codexModes]);
+var codexOptions = [{ id: "auto", label: "Auto" }, { id: "full-access", label: "Full Access" }];
+function acceptsAcpMode(backend, mode2) {
+  return mode2 === "accept_edits" ? backend === "hermes" : acpModes.safeParse(mode2).success;
+}
+function acceptsMode(agent, mode2) {
+  if (agent.id === "codex") return codexModes.safeParse(mode2).success;
+  return agent.acp ? mode2 === bypass || acceptsAcpMode(agent.acp, mode2) : agent.id === "dsh" && (mode2 === "default" || mode2 === bypass);
+}
+function confirmedCodexMode(result) {
+  return codexModeForPreset(codexPermissionPresetFromResponse(result));
+}
+function codexModeForPreset(preset) {
+  if (preset === "danger-full-access") return "full-access";
+  if (preset === "workspace-write") return "auto";
+}
+function acpModeCatalog(backend, value) {
+  const catalog = record5(value);
+  const options = [];
+  for (const item of array2(catalog.availableModes).map(record5)) {
+    const parsed = directMode.safeParse(item.id);
+    if (!parsed.success || !acceptsAcpMode(backend, parsed.data) || options.some((o) => o.id === parsed.data)) continue;
+    options.push({ id: parsed.data, label: string4(item.name)?.slice(0, 128) || parsed.data });
+  }
+  return { options, current: options.find((o) => o.id === catalog.currentModeId)?.id };
+}
+function goOptions(options) {
+  return [
+    ...options.length ? options : [{ id: "default", label: "Default" }],
+    { id: bypass, label: "Bypass permissions" }
+  ];
+}
+var ordinaryTools = /* @__PURE__ */ new Set(["read", "edit", "delete", "move", "search", "execute", "bash", "shell", "fetch"]);
+function isOrdinaryToolPermission(params) {
+  const tool = record5(params.toolCall);
+  if (!ordinaryTools.has(string4(tool.kind) ?? "") || !string4(tool.toolCallId)?.trim()) return false;
+  if (params.upstreamMethod !== void 0 && params.upstreamMethod !== "session/request_permission") return false;
+  const interactive = /ask[_ -]?user[_ -]?question|exit[_ -]?plan[_ -]?mode/i;
+  for (const field of [params, tool, record5(tool.rawInput), record5(params.rawInput)]) {
+    if (field.question !== void 0 || field.questions !== void 0 || field.plan !== void 0) return false;
+    if ([field.kind, field.type, field.name, field.title, field.toolName, field.displayName].some((value) => typeof value === "string" && (interactive.test(value) || /^(question|plan)$/i.test(value)))) return false;
+  }
+  const once = array2(params.options).map(record5).filter((option) => option.kind === "allow_once");
+  return once.length === 1 && !!string4(once[0].optionId)?.trim();
+}
 
 // packages/plugin/src/hive/history.ts
 function goCodexHistory(page, threadId, cwd2) {
   if (!isCodexNativeHistoryPage(page, "codex:" + threadId) || cwd2 && cwd2 !== "~" && page.header.cwd !== cwd2) throw new Error("history-mismatch");
   return {
-    ...projectText(page.records, page.hasMore),
+    ...projectText(page.records, page.hasMore, true),
     cwd: page.header.cwd,
+    title: page.header.title,
+    model: page.header.model,
+    effort: page.header.reasoningEffort,
+    permissionMode: codexModeForPreset(page.permissionPreset),
+    lastConfirmedMode: page.permissionPreset === null ? codexModeForPreset(page.lastConfirmedPermissionPreset) : void 0,
     turn: page.nextTurn,
     seq: page.cursor + 1,
-    activeTurnId: page.activeTurnId
+    activeTurnId: page.activeTurnId,
+    goalActive: page.goalActive
   };
 }
 function goAcpHistory(value, cwd2) {
@@ -137946,13 +139032,13 @@ function goAcpHistory(value, cwd2) {
     if (!entry2 || !Number.isSafeInteger(entry2.event.seq) || entry2.event.seq < 0) throw new Error("history-invalid");
     return entry2;
   });
-  return { ...projectText(entries, page.hasMore), cwd: cwd2, running: page.running, activeTurnId: void 0 };
+  return { ...projectText(entries, page.hasMore), cwd: cwd2, title: void 0, model: void 0, effort: void 0, goalActive: void 0, running: page.running, activeTurnId: void 0 };
 }
-function projectText(records, hasMore) {
+function projectText(records, hasMore, codex = false) {
   const events = [];
   let seq = 0;
   let turn = 0;
-  for (const { event: event2 } of records) {
+  for (const { event: event2, view } of records) {
     seq = Math.max(seq, event2.seq + 1);
     const data2 = record5(event2.data);
     if (typeof data2.turn === "number") turn = data2.turn;
@@ -137961,8 +139047,11 @@ function projectText(records, hasMore) {
       events.push({ ...base, type: "turn.start", origin: "user" });
     } else if (event2.type === "turn/end") {
       const reason = record5(data2.reason).kind;
-      const kind = reason === "completed" ? "completed" : reason === "interrupted" ? "cancelled" : "failed";
+      const kind = reason === "completed" ? "completed" : reason === "interrupted" || reason === "aborted" ? "cancelled" : "failed";
       events.push({ ...base, type: "turn.end", reason: { kind } });
+    } else if (codex) {
+      const projected = goCodexEvent({ type: event2.type, data: data2, view });
+      if (projected) events.push({ ...base, ...projected });
     } else if (event2.type === "user/message" || event2.type === "assistant/message") {
       const user = event2.type === "user/message";
       const message = user ? data2 : record5(data2.message);
@@ -138200,6 +139289,10 @@ var HiveFeeds = class {
     this.feeds.delete(name2);
     for (const link3 of this.links.values()) link3.wake?.();
   }
+  allowDirectChat(name2) {
+    const feed = this.feeds.get(name2);
+    if (feed) feed.directChat = true;
+  }
   receive(node2, raw) {
     const link3 = this.links.get(node2);
     if (!link3 || link3.node !== node2 || link3.signal.aborted) throw new Error("link-lost");
@@ -138216,11 +139309,11 @@ var HiveFeeds = class {
       if (frame[0] === "open") {
         if (link3.readers.size + link3.denied.length >= 64 || link3.readers.has(ch)) throw new Error("invalid-channel");
         const [, , name2, from2] = frame;
-        if (link3.hiveOnly && !allowedHiveOnlyFeed(this.id, name2)) {
+        const feed = this.feeds.get(name2);
+        if (link3.hiveOnly && !(link3.acceptsDirectChat && feed?.directChat) && !allowedHiveOnlyFeed(this.id, name2)) {
           link3.denied.push(["data", ch, null]);
           continue;
         }
-        const feed = this.feeds.get(name2);
         const resume = feed && feed.epoch === from2.epoch && (!from2.mark || from2.mark === this.boot) && (from2.after ?? 0) <= feed.head;
         link3.readers.set(ch, { name: name2, sent: resume ? from2.after ?? 0 : -1, first: true, waiting: false });
       } else if (frame[0] === "close") link3.readers.delete(ch);
@@ -138238,6 +139331,7 @@ var HiveFeeds = class {
     const link3 = {
       node: node2,
       hiveOnly: node2 !== this.directNode,
+      acceptsDirectChat: options.hiveOnly !== true,
       denied: [],
       signal,
       readers: /* @__PURE__ */ new Map(),
@@ -138297,7 +139391,7 @@ var HiveFeeds = class {
 };
 
 // packages/plugin/src/hive/dsh.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 async function call(carrier, endpoint, request2) {
   const result = await carrier.bridge.call({ endpoint, payload: { args: { request: request2 } } });
   if (!result.ok) throw new Error("dsh-refused");
@@ -138370,7 +139464,7 @@ var DshSession = class {
   async submit(text) {
     this.stop.signal.throwIfAborted();
     if (this.pending || this.current !== void 0) throw new Error("busy");
-    const pending = { requestId: randomUUID27() };
+    const pending = { requestId: randomUUID28() };
     this.pending = pending;
     try {
       const result = await call(this.carrier, "session/prompt", {
@@ -138483,53 +139577,6 @@ var DshSession = class {
     }
   }
 };
-
-// packages/plugin/src/hive/modes.ts
-var acpModes = external_exports.enum(["default", "plan", "auto", "acceptEdits", "accept-edits", "read-only", "agent", "ask", "build", "code"]);
-var codexModes = external_exports.enum(["auto", "full-access"]);
-var bypass = "bypassPermissions";
-var directMode = external_exports.union([acpModes, external_exports.literal("accept_edits"), external_exports.literal(bypass), codexModes]);
-var codexOptions = [{ id: "auto", label: "Auto" }, { id: "full-access", label: "Full Access" }];
-function acceptsAcpMode(backend, mode2) {
-  return mode2 === "accept_edits" ? backend === "hermes" : acpModes.safeParse(mode2).success;
-}
-function acceptsMode(agent, mode2) {
-  if (agent.id === "codex") return codexModes.safeParse(mode2).success;
-  return agent.acp ? mode2 === bypass || acceptsAcpMode(agent.acp, mode2) : agent.id === "dsh" && (mode2 === "default" || mode2 === bypass);
-}
-function confirmedCodexMode(result) {
-  const preset = codexPermissionPresetFromResponse(result);
-  if (preset) return preset === "danger-full-access" ? "full-access" : "auto";
-}
-function acpModeCatalog(backend, value) {
-  const catalog = record5(value);
-  const options = [];
-  for (const item of array2(catalog.availableModes).map(record5)) {
-    const parsed = directMode.safeParse(item.id);
-    if (!parsed.success || !acceptsAcpMode(backend, parsed.data) || options.some((o) => o.id === parsed.data)) continue;
-    options.push({ id: parsed.data, label: string4(item.name)?.slice(0, 128) || parsed.data });
-  }
-  return { options, current: options.find((o) => o.id === catalog.currentModeId)?.id };
-}
-function goOptions(options) {
-  return [
-    ...options.length ? options : [{ id: "default", label: "Default" }],
-    { id: bypass, label: "Bypass permissions" }
-  ];
-}
-var ordinaryTools = /* @__PURE__ */ new Set(["read", "edit", "delete", "move", "search", "execute", "bash", "shell", "fetch"]);
-function isOrdinaryToolPermission(params) {
-  const tool = record5(params.toolCall);
-  if (!ordinaryTools.has(string4(tool.kind) ?? "") || !string4(tool.toolCallId)?.trim()) return false;
-  if (params.upstreamMethod !== void 0 && params.upstreamMethod !== "session/request_permission") return false;
-  const interactive = /ask[_ -]?user[_ -]?question|exit[_ -]?plan[_ -]?mode/i;
-  for (const field of [params, tool, record5(tool.rawInput), record5(params.rawInput)]) {
-    if (field.question !== void 0 || field.questions !== void 0 || field.plan !== void 0) return false;
-    if ([field.kind, field.type, field.name, field.title, field.toolName, field.displayName].some((value) => typeof value === "string" && (interactive.test(value) || /^(question|plan)$/i.test(value)))) return false;
-  }
-  const once = array2(params.options).map(record5).filter((option) => option.kind === "allow_once");
-  return once.length === 1 && !!string4(once[0].optionId)?.trim();
-}
 
 // packages/plugin/src/hive/room.ts
 var agentId = external_exports.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/);
@@ -139066,9 +140113,22 @@ var GuestRooms = class {
 
 // packages/plugin/src/hive/host.ts
 var maxDirectSessions = 8;
+var maxGoCodexHistoryPages = 5;
 var hiveKey = external_exports.string().min(1).max(256);
 var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
 var hiveFolder = external_exports.string().min(1).max(4096);
+var goImageEncodedLimit = Math.ceil(maxGoImageBytes / 3) * 4;
+var goLiveImageCacheLimit = 8 * goImageEncodedLimit;
+var goImageMediaTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+var goInput = external_exports.object({
+  text: external_exports.string().max(64 * 1024),
+  clientMessageId: hiveKey,
+  images: external_exports.array(external_exports.object({
+    mediaType: external_exports.enum(goImageMediaTypes),
+    base64: external_exports.string().min(1).max(goImageEncodedLimit),
+    name: external_exports.string().max(512).optional()
+  }).strict()).max(4).optional()
+}).strict().refine((value) => value.text.length > 0 || !!value.images?.length);
 var lang = external_exports.string().max(32).optional();
 var onceDecision = external_exports.discriminatedUnion("kind", [
   external_exports.object({ kind: external_exports.literal("allow-once"), optionId: external_exports.literal("allow-once").optional() }).strict(),
@@ -139099,13 +140159,25 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
     external_exports.object({ kind: external_exports.literal("resume"), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict()
   ]) }).strict(),
   external_exports.object({ op: external_exports.literal("mode"), key: hiveSessionKey, mode: directMode }).strict(),
+  external_exports.object({ op: external_exports.literal("model"), key: hiveSessionKey, model: external_exports.string().min(1).max(128) }).strict(),
+  external_exports.object({ op: external_exports.literal("effort"), key: hiveSessionKey, effort: codexReasoningEffort.nullable() }).strict(),
+  external_exports.object({ op: external_exports.literal("context"), key: hiveSessionKey, detail: external_exports.literal("full").optional() }).strict(),
+  external_exports.object({ op: external_exports.literal("account"), key: hiveSessionKey }).strict(),
   external_exports.object({ op: external_exports.literal("attach"), key: hiveSessionKey, feed: external_exports.literal(true) }).strict(),
   external_exports.object({ op: external_exports.literal("close"), key: hiveSessionKey }).strict(),
   external_exports.object({
     op: external_exports.literal("submit"),
     key: hiveSessionKey,
-    placement: external_exports.literal("turn").optional(),
-    input: external_exports.object({ text: external_exports.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict()
+    placement: external_exports.enum(["turn", "steer", "followup"]).optional(),
+    input: goInput
+  }).strict(),
+  external_exports.object({
+    op: external_exports.literal("put-file"),
+    key: hiveSessionKey,
+    name: external_exports.string().min(1).max(255),
+    data: external_exports.string().max(Math.ceil(goFileChunkBytes / 3) * 4),
+    upload: external_exports.string().uuid().optional(),
+    more: external_exports.literal(true).optional()
   }).strict(),
   external_exports.object({ op: external_exports.literal("cancel"), key: hiveSessionKey, target: external_exports.object({ instanceId: hiveKey, turnToken: external_exports.number().int() }).strict().optional() }).strict(),
   external_exports.object({
@@ -139118,6 +140190,10 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("permission"), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
+var hiveImage = external_exports.object({ args: external_exports.object({ request: external_exports.object({
+  key: hiveSessionKey,
+  id: hiveKey
+}).strict() }).strict() }).strict();
 var hiveSubscription = external_exports.object({
   args: external_exports.object({
     request: external_exports.object({
@@ -139158,7 +140234,13 @@ function goCodexUpdatedAt(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 864e13) return void 0;
   return Math.trunc(value < 1e11 ? value * 1e3 : value);
 }
+function goCodexTitle(thread) {
+  const title = string4(thread.name)?.trim() || string4(thread.preview)?.trim();
+  return title ? title.slice(0, 256) : void 0;
+}
 var ModeUnavailable = class extends Error {
+};
+var ModeBusy = class extends Error {
 };
 var RoomLimit = class extends Error {
 };
@@ -139172,16 +140254,25 @@ var Session2 = class {
     this.agent = agent;
     this.key = hiveSessionKey.parse(agent.id + "/" + sessionId);
     this.instanceId = agent.id === "dsh" ? this.key : agent.id + "/" + hiveId();
-    this.feed = feeds.id + "/s/" + this.instanceId;
+    this.feed = feeds.id + "/s/" + (agent.id === "codex" ? randomUUID29() : this.instanceId);
   }
   key;
   instanceId;
   answer = "";
-  streamId = randomUUID28();
+  streamId = randomUUID29();
   approvals = /* @__PURE__ */ new Map();
   submitted = /* @__PURE__ */ new Set();
+  pendingUserPrompts = /* @__PURE__ */ new Map();
+  seenUserItems = /* @__PURE__ */ new Set();
+  queued = /* @__PURE__ */ new Map();
+  liveImages = /* @__PURE__ */ new Map();
+  liveImageBytes = 0;
+  toolCalls = /* @__PURE__ */ new Set();
+  context;
+  tokenUsage;
   feed;
   nativeMode;
+  lastConfirmedMode;
   syntheticBypass = false;
   bypassGeneration = 0;
   settling;
@@ -139192,7 +140283,15 @@ var Session2 = class {
   eligible = /* @__PURE__ */ new Set();
   consumed = /* @__PURE__ */ new Map();
   options = [];
+  models;
+  title;
+  needsResume = false;
+  currentModel;
+  currentEffort;
+  selectedModel;
+  selectedEffort;
   modeChange = "idle";
+  deferredMode;
   native;
   room;
   visitor;
@@ -139216,8 +140315,20 @@ var Session2 = class {
       return !this.busy && !this.approvals.size;
     });
   }
+  get model() {
+    return this.selectedModel ?? this.currentModel;
+  }
+  get reasoning() {
+    const reasoning = this.models?.get(this.model ?? "")?.reasoning;
+    const levels2 = reasoning?.efforts.filter(({ id: id7 }) => codexReasoningEffort.safeParse(id7).success).map(({ id: id7, name: name2, description }) => ({ id: id7, label: name2, description })) ?? [];
+    const current = (this.selectedEffort === void 0 ? this.currentEffort : this.selectedEffort) ?? null;
+    const defaultEffort = levels2.find(({ id: id7 }) => id7 === reasoning?.defaultEffort)?.id;
+    return { current: levels2.some(({ id: id7 }) => id7 === current) ? current : null, levels: levels2, defaultEffort };
+  }
   view() {
     const options = this.modeOptions;
+    const { current, levels: levels2 } = this.reasoning;
+    const mode2 = this.mode;
     return {
       key: this.key,
       sessionId: this.sessionId,
@@ -139225,16 +140336,98 @@ var Session2 = class {
       cwd: this.cwd,
       feed: this.feed,
       instanceId: this.instanceId,
+      title: this.title,
+      model: this.model,
       status: this.busy ? "running" : "idle",
       activeTurn: this.busy ? { turnToken: this.turn } : null,
-      capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {}
+      capabilities: {
+        ...this.agent.id === "codex" ? {
+          permissions: true,
+          account: true,
+          context: true,
+          images: {
+            mediaTypes: goImageMediaTypes,
+            maxImageBytes: maxGoImageBytes,
+            maxMessageImageBytes: maxGoImageBytes,
+            maxImagesPerMessage: 4,
+            maxImageDimension: 2048,
+            maxImagePixels: 2048 ** 2
+          }
+        } : {},
+        ...options.length ? { modes: {
+          current: mode2 ?? this.lastConfirmedMode,
+          options,
+          ...mode2 === void 0 && this.lastConfirmedMode !== void 0 ? { lastConfirmed: this.lastConfirmedMode } : {}
+        }, syntheticBypass: this.syntheticBypass } : {},
+        ...this.models ? { models: {
+          current: this.model,
+          options: Array.from(this.models.values(), ({ id: id7, name: name2, description }) => ({ id: id7, label: name2, description }))
+        } } : {},
+        ...levels2.length ? { effort: { current, levels: levels2 } } : {}
+      }
     };
   }
   emit(type, body = {}) {
     this.feeds.append(this.feed, { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body });
   }
+  userMessage({ clientMessageId: id7, text, images = [] }) {
+    const references = images.map(({ mediaType, base64: base643, name: name2 }) => {
+      const id8 = "go-image:" + randomUUID29();
+      this.rememberImage(id8, base643);
+      return { id: id8, mediaType, name: name2, ...imageDimensions2(mediaType, base643) };
+    });
+    this.emit("user.message", {
+      id: id7,
+      anchor: id7,
+      text,
+      source: "user",
+      blocks: [],
+      ...references.length ? { images: references } : {}
+    });
+  }
+  rememberImage(id7, base643) {
+    if (base643.length > goImageEncodedLimit || this.liveImages.has(id7)) return;
+    this.liveImages.set(id7, base643);
+    this.liveImageBytes += base643.length;
+    for (const [id8, base644] of this.liveImages) {
+      if (this.liveImageBytes <= goLiveImageCacheLimit) break;
+      this.liveImages.delete(id8);
+      this.liveImageBytes -= base644.length;
+    }
+  }
+  nativeUserMessage(item) {
+    const id7 = string4(item.id);
+    if (!id7 || this.room || this.visitor || this.seenUserItems.has(id7)) return;
+    if (this.seenUserItems.size >= 1024) this.seenUserItems.delete(this.seenUserItems.values().next().value);
+    this.seenUserItems.add(id7);
+    if (this.pendingUserPrompts.size) {
+      const digest = promptDigest(item.content ?? item.input ?? item.text);
+      for (const [requestId2, pending] of this.pendingUserPrompts) {
+        if (pending !== digest) continue;
+        this.pendingUserPrompts.delete(requestId2);
+        return;
+      }
+    }
+    const [event2] = itemEvents(item, this.turn, 1, void 0, void 0, "codex:" + this.sessionId);
+    const projected = event2 && goCodexEvent(event2);
+    if (!projected) return;
+    for (const block of array2(record5(event2.data).content).map(record5)) {
+      const attachmentId = string4(record5(block.attachment).attachmentId);
+      const data2 = string4(block.data);
+      if (attachmentId && data2) this.rememberImage(attachmentId, data2);
+    }
+    const { type, ...body } = projected;
+    this.emit(String(type), body);
+  }
   state() {
     this.feeds.append(this.feed, { type: "host.state", ...this.view() }, "state");
+  }
+  queueState(claimed = [], dropped = []) {
+    this.emit("pending.changed", {
+      items: Array.from(this.queued.values(), ({ clientMessageId: id7, text }) => ({ id: id7, text, placement: "followup" })),
+      claimed,
+      dropped
+    });
   }
   finish(kind) {
     this.room?.ended(this, kind === "completed");
@@ -139245,6 +140438,12 @@ var Session2 = class {
     for (const requestId2 of this.approvals.keys()) this.emit("permission.settled", { requestId: requestId2, outcome: "cancelled" });
     this.approvals.clear();
     this.eligible.clear();
+    this.toolCalls.clear();
+    this.pendingUserPrompts.clear();
+    if (kind !== "completed" && this.queued.size) {
+      this.queueState([], [...this.queued.keys()]);
+      this.queued.clear();
+    }
     this.emit("turn.end", { reason: { kind } });
     this.state();
   }
@@ -139300,24 +140499,38 @@ var Session2 = class {
       options
     } });
   }
-  delta(attemptId, text) {
+  delta(attemptId, text, kind = "text") {
     if (this.attempt !== attemptId) {
       this.attempt = attemptId;
       this.emit("assistant.attempt.start", { attemptId, step: 1 });
     }
-    this.emit("assistant.delta", { attemptId, index: 0, delta: { kind: "text", text } });
+    this.emit("assistant.delta", { attemptId, index: 0, delta: { kind, text } });
   }
   message(attemptId, text) {
     this.room?.answer(this, text);
     if (this.visitor?.pending) this.visitor.answer = text.slice(0, 32768);
     this.emit("assistant.message", { canonical: true, attemptId, anchor: attemptId, blocks: [{ type: "text", text }] });
   }
+  goal(value) {
+    const goal = codexThreadGoal.safeParse(value);
+    if (!goal.success) return;
+    const { objective, status: phase, tokenBudget, tokensUsed, timeUsedSeconds } = goal.data;
+    this.emit("goal.change", { goal: { objective, phase, budget: { tokenBudget, tokensUsed, timeUsedSeconds } } });
+  }
   frame(method, params) {
     const turn = record5(params.turn);
     const turnId = string4(params.turnId) ?? string4(turn.id);
     if (turnId && this.turnId && turnId !== this.turnId) return;
-    if (method === "thread/settings/updated") {
+    if (method === "thread/name/updated") {
+      this.title = goCodexTitle({ name: params.threadName ?? params.name, preview: this.title });
+      this.emit("session.title", { title: this.title });
+      this.state();
+    } else if (method === "thread/settings/updated") {
       this.nativeMode = confirmedCodexMode(params);
+      this.lastConfirmedMode = void 0;
+      const effective = projectCodexModel(params);
+      this.currentModel = effective.model ?? this.currentModel;
+      this.currentEffort = effective.reasoningEffort ?? this.currentEffort;
       this.state();
     } else if (method === "turn/started") {
       if (!this.busy) {
@@ -139327,30 +140540,99 @@ var Session2 = class {
         this.state();
       }
       this.turnId = turnId;
+      const effective = projectCodexModel(turn);
+      this.currentModel = effective.model ?? this.currentModel;
+      this.currentEffort = effective.reasoningEffort ?? this.currentEffort;
     } else if (method.endsWith("/requestApproval") && typeof params.requestHandle === "string") {
       this.permission(params.requestHandle, params.command ?? params.path ?? params.reason, params.itemId, method);
     } else if (method === "serverRequest/resolved" && typeof params.requestHandle === "string") {
       if (this.approvals.delete(params.requestHandle)) this.emit("permission.settled", { requestId: params.requestHandle, outcome: "cancelled" });
     } else if (method === "item/agentMessage/delta" && typeof params.delta === "string") {
       this.delta(string4(params.itemId) ?? String(this.turn), params.delta);
-    } else if (method === "item/completed") {
-      const item = record5(params.item);
-      if (item.type === "agentMessage" && typeof item.text === "string") {
-        this.message(string4(item.id) ?? this.attempt ?? String(this.turn), item.text);
+    } else if (method === "item/reasoning/summaryTextDelta" || method === "item/plan/delta") {
+      const id7 = string4(params.itemId);
+      const delta = string4(params.delta);
+      if (id7 && delta) this.delta(id7, delta, method === "item/plan/delta" ? "text" : "reasoning");
+    } else if (method === "turn/plan/updated") {
+      const items = array2(params.plan).map(record5).flatMap((item) => {
+        const content = string4(item.step);
+        if (!content) return [];
+        const status2 = item.status === "inProgress" ? "in_progress" : item.status === "completed" ? "completed" : "pending";
+        return [{ content, status: status2 }];
+      });
+      this.emit("todo.write", { items });
+    } else if (method === "thread/tokenUsage/updated") {
+      const usage = parseCodexTokenUsage(params);
+      if (!usage) return;
+      if (usage.contextPressure) {
+        this.context = { used: usage.contextPressure.used, max: usage.contextPressure.size };
+        this.emit("context.usage", this.context);
       }
+      const nativeUsage = record5(params.tokenUsage ?? params.token_usage);
+      const previous = this.tokenUsage;
+      const last = !previous ? parseCodexTokenUsage({
+        tokenUsage: { total: nativeUsage.last ?? nativeUsage.last_token_usage }
+      })?.tokenUsage : void 0;
+      const delta = (name2) => previous ? Math.max(0, (usage.tokenUsage[name2] ?? 0) - (previous[name2] ?? 0)) : last?.[name2] ?? 0;
+      const tokens = {
+        input: delta("uncachedInputTokens"),
+        output: delta("outputTokens"),
+        cacheRead: delta("cacheReadTokens"),
+        cacheWrite: delta("cacheWriteTokens")
+      };
+      this.tokenUsage = usage.tokenUsage;
+      if (this.busy && Object.values(tokens).some((count) => count > 0)) this.emit("usage", { usage: tokens, model: this.model });
+    } else if (method === "item/commandExecution/outputDelta" || method === "item/fileChange/outputDelta" || method === "item/mcpToolCall/progress") {
+      const callId2 = string4(params.itemId);
+      const text = string4(params.delta) ?? string4(params.message);
+      if (callId2 && text) this.emit("tool.output", { callId: callId2, text: text.slice(-8192) });
+    } else if (method === "item/started" || method === "item/completed") {
+      const item = record5(params.item);
+      const type = string4(item.type);
+      const id7 = string4(item.id);
+      if (type === "userMessage" && method === "item/completed") {
+        this.nativeUserMessage(item);
+      } else if (type === "agentMessage" && method === "item/completed" && typeof item.text === "string" && (this.room || this.visitor)) {
+        this.message(id7 ?? this.attempt ?? String(this.turn), item.text);
+      } else if (type === "agentMessage" || type === "reasoning" || type === "plan" || isToolItemType2(type)) {
+        const safeItem = type === "reasoning" ? { type, id: id7, summary: item.summary } : item;
+        for (const event2 of itemEvents(
+          safeItem,
+          this.turn,
+          1,
+          void 0,
+          this.model ? { provider: "codex", model: this.model } : void 0,
+          "codex:" + this.sessionId
+        )) {
+          const projected = goCodexEvent(event2);
+          if (!projected) continue;
+          if (projected.type === "tool.call" && id7) {
+            if (this.toolCalls.has(id7)) continue;
+            this.toolCalls.add(id7);
+          } else if (method === "item/started") continue;
+          const { type: eventType, ...body } = projected;
+          this.emit(String(eventType), body);
+        }
+      }
+    } else if (method === "thread/goal/cleared") {
+      this.emit("goal.change", { operation: "clear" });
+    } else if (method === "thread/goal/updated") {
+      this.goal(params.goal);
     } else if (method === "turn/completed" && this.busy) {
+      for (const item of array2(turn.items).map(record5)) if (item.type === "userMessage") this.nativeUserMessage(item);
       this.finish(turn.status === "completed" ? "completed" : turn.status === "interrupted" ? "cancelled" : "failed");
     }
   }
 };
 var HiveHost = class {
-  constructor(peer, available, acp, backends = () => [], dsh, codexRoots = async () => []) {
+  constructor(peer, available, acp, backends = () => [], dsh, codexRoots = async () => [], uploadCodexFile) {
     this.peer = peer;
     this.available = available;
     this.acp = acp;
     this.backends = backends;
     this.dsh = dsh;
     this.codexRoots = codexRoots;
+    this.uploadCodexFile = uploadCodexFile;
     this.feeds = new HiveFeeds(
       (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
       (room, host, body) => {
@@ -139373,6 +140655,7 @@ var HiveHost = class {
   sessions = /* @__PURE__ */ new Map();
   streams = /* @__PURE__ */ new Map();
   lifetime = new AbortController();
+  files = new GoFileUploads();
   opening = false;
   closed = false;
   async guestRoots(agent) {
@@ -139402,7 +140685,7 @@ var HiveHost = class {
       session2 = created;
     }
     if (session2.mode === "full-access" || session2.syntheticBypass) throw new ModeUnavailable();
-    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID28() } }, seat);
+    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID29() } }, seat);
     if (!record5(result).accepted) throw new Error("not-accepted");
   }
   occupied() {
@@ -139497,6 +140780,24 @@ var HiveHost = class {
     const here = { id: this.feeds.id, name: "Remote", agents: this.agents() };
     this.feeds.append(this.feeds.id + "/hive", { here: { ...here, sessions } }, "here", { here: { ...here, sessions: [] } });
   }
+  async image(payload) {
+    const { key, id: id7 } = hiveImage.parse(payload).args.request;
+    const session2 = this.sessions.get(key);
+    if (this.closed || session2?.agent.id !== "codex" || session2.room || session2.visitor) {
+      throw new Error("image-unavailable");
+    }
+    const liveImage = session2.liveImages.get(id7);
+    if (liveImage !== void 0) return { base64: liveImage };
+    const image = record5(await this.peer.call({
+      method: "dsh/sessionAttachment",
+      params: { threadId: session2.sessionId, attachmentId: id7 }
+    }));
+    const base643 = string4(image.data);
+    if (this.sessions.get(key) !== session2 || !base643 || base643.length > 4 * Math.ceil(maxGoImageBytes / 3)) {
+      throw new Error("image-unavailable");
+    }
+    return { base64: base643 };
+  }
   watch(payload, signal) {
     const { node: node2, hiveOnly } = hiveSubscription.parse(payload).args.request;
     const stream = this.feeds.watch(node2, signal, { hiveOnly: hiveOnly === true });
@@ -139507,15 +140808,55 @@ var HiveHost = class {
     const session2 = this.streams.get(data2.streamId);
     if (!session2 || session2.native || session2.agent.acp) return false;
     if ("frame" in data2) {
+      if (data2.frame.method === "thread/deleted") {
+        this.forget(session2);
+        void this.closeStream(session2).catch(() => void 0);
+        return true;
+      }
       const pending = session2.approvals.size;
       const busy = session2.busy;
       const mode2 = session2.mode;
       session2.frame(data2.frame.method, record5(data2.frame.params));
       if (session2.mode !== mode2 || session2.busy !== busy || pending !== session2.approvals.size) this.publish();
+      if (busy && !session2.busy && (session2.deferredMode !== void 0 || session2.queued.size)) {
+        void this.afterCodexTurn(session2);
+      }
     } else this.forget(session2);
     return true;
   }
+  async afterCodexTurn(session2) {
+    const mode2 = session2.deferredMode;
+    if (mode2 !== void 0) {
+      session2.deferredMode = void 0;
+      try {
+        await this.setMode(session2, mode2);
+        session2.emit("mode.changed", { modeId: session2.mode, synthetic: session2.syntheticBypass });
+      } catch {
+        if (this.sessions.get(session2.key) === session2) {
+          const dropped = [...session2.queued.keys()];
+          session2.queued.clear();
+          if (dropped.length) session2.queueState([], dropped);
+          session2.emit("mode.changed", { modeId: session2.mode, synthetic: session2.syntheticBypass });
+          session2.emit("notice", { level: "warning", text: "The deferred permission mode could not be confirmed. Select a permission mode again." });
+        }
+        return;
+      }
+    }
+    if (session2.queued.size) await this.sendNextQueued(session2);
+  }
+  async sendNextQueued(session2) {
+    const input4 = session2.queued.values().next().value;
+    if (!input4 || this.sessions.get(session2.key) !== session2 || this.closed) return;
+    session2.queued.delete(input4.clientMessageId);
+    session2.queueState([input4.clientMessageId]);
+    try {
+      await this.dispatch({ op: "submit", key: session2.key, input: input4, placement: "turn" });
+    } catch {
+      session2.emit("notice", { level: "warning", text: "The queued Codex message could not be confirmed." });
+    }
+  }
   forget(session2) {
+    this.files.forget(session2.key);
     session2.room?.disconnected(session2);
     if (session2.visitor) {
       session2.visitor.ended(false);
@@ -139607,7 +140948,7 @@ var HiveHost = class {
       session2.room?.recordMode(session2);
     }
     if (!session2.options.some((option) => option.id === mode2)) throw new ModeUnavailable();
-    if (session2.busy || session2.modeChange === "pending" || session2.approvals.size || this.closed) throw new Error("busy");
+    if (session2.busy || session2.modeChange === "pending" || session2.approvals.size) throw new ModeBusy();
     session2.modeChange = "pending";
     try {
       const sessionId = session2.sessionId;
@@ -139617,6 +140958,7 @@ var HiveHost = class {
           permissionPreset: mode2 === "full-access" ? "danger-full-access" : "workspace-write"
         } });
         if (record5(record5(result).thread).id !== sessionId || confirmedCodexMode(result) !== mode2) throw new Error("mode-unconfirmed");
+        session2.needsResume = false;
       } else if (session2.agent.acp) {
         const result = await this.acp.callHive({ method: "session/set_mode", params: {
           sessionId,
@@ -139627,6 +140969,7 @@ var HiveHost = class {
       } else throw new Error("mode-unavailable");
       if (this.closed || this.streams.get(session2.streamId) !== session2) throw new Error("closed");
       session2.nativeMode = mode2;
+      session2.lastConfirmedMode = void 0;
       session2.modeChange = "idle";
       session2.state();
       this.publish();
@@ -139654,24 +140997,43 @@ var HiveHost = class {
       return [{ id: id7, cwd: folder2, title: string4(item.title), updatedAt }];
     });
   }
-  async acpHistory(backend, sessionId, cwd2, limit = 100) {
+  async acpHistory(backend, sessionId, cwd2, limit2 = 100) {
     const workspacePath = cwd2 && cwd2 !== "~" ? cwd2 : (await this.acpSessions(backend)).find((item) => item.id === sessionId)?.cwd;
     if (!workspacePath) throw new Error("choose-workspace");
     const page = await this.acp.call({ method: "dsh/sessionHistory", params: {
       backend,
       sessionId: backend + ":" + sessionId,
       workspacePath,
-      maxMessages: Math.min(limit, 200)
+      maxMessages: Math.min(limit2, 200)
     } });
     if (this.closed) throw new Error("closed");
     return goAcpHistory(page, workspacePath);
   }
-  async codexHistory(threadId, cwd2, limit = 100) {
-    const page = await this.peer.call({ method: "dsh/sessionHistory", params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } });
-    if (this.closed) throw new Error("closed");
-    return goCodexHistory(page, threadId, cwd2);
+  async codexHistory(threadId, cwd2, limit2 = 100, maxPages = 1) {
+    const read = async (beforeSeq) => {
+      const page = await this.peer.call({ method: "dsh/sessionHistory", params: {
+        threadId,
+        maxMessages: Math.min(limit2, CODEX_HISTORY_PAGE_MAX_MESSAGES),
+        ...beforeSeq === void 0 ? {} : { beforeSeq }
+      } });
+      if (this.closed) throw new Error("closed");
+      if (!isCodexNativeHistoryPage(page, "codex:" + threadId)) throw new Error("history-mismatch");
+      return page;
+    };
+    const latest = await read();
+    let oldest = latest;
+    const records = [...latest.records];
+    for (let count = 1; count < maxPages && oldest.hasMore; count++) {
+      const beforeSeq = oldest.records[0]?.event.seq;
+      if (beforeSeq === void 0 || beforeSeq <= 0) break;
+      const page = await read(beforeSeq);
+      if (page.header.cwd !== latest.header.cwd || (page.records.at(-1)?.event.seq ?? beforeSeq) >= beforeSeq) break;
+      records.unshift(...page.records);
+      oldest = page;
+    }
+    return goCodexHistory({ ...latest, records, hasMore: oldest.hasMore }, threadId, cwd2);
   }
-  async open(agent, target3, mode2, forRoom = false) {
+  async open(agent, target3, mode2, forRoom = false, observe = false) {
     if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
     if (this.closed || this.opening) throw new Error("busy");
     this.opening = true;
@@ -139698,9 +141060,9 @@ var HiveHost = class {
           const loaded = record5(await this.acp.call({ method: "session/load", params: { backend: agent.acp, sessionId } }));
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history2.cwd } };
         } else {
-          history2 = await this.codexHistory(sessionId, target3.cwd);
+          history2 = await this.codexHistory(sessionId, target3.cwd, 100, maxGoCodexHistoryPages);
           if (forRoom && history2.activeTurnId) throw new Error("busy");
-          result = await this.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
+          result = await this.peer.call(observe ? { method: "thread/read", params: { threadId: sessionId, includeTurns: false } } : { method: "thread/resume", params: { threadId: sessionId } });
         }
       } else if (agent.id === "dsh") {
         const created = await createDsh(this.dsh, target3.cwd, this.lifetime.signal);
@@ -139738,7 +141100,13 @@ var HiveHost = class {
       }
       if (agent.id === "codex") {
         session2.nativeMode = confirmedCodexMode(result);
+        if (observe && history2 && "permissionMode" in history2) {
+          session2.nativeMode ??= history2.permissionMode;
+          session2.lastConfirmedMode = history2.lastConfirmedMode;
+        }
         session2.options = codexOptions;
+        session2.title = goCodexTitle(thread) ?? history2?.title;
+        session2.needsResume = observe && !history2?.activeTurnId;
       } else if (agent.acp) {
         const modes = await this.acp.callHive({ method: "dsh/sessionModes", params: {
           backend: agent.acp,
@@ -139754,7 +141122,10 @@ var HiveHost = class {
         session2.seq = history2.seq;
         session2.turnId = history2.activeTurnId;
         session2.busy = !!session2.turnId;
-        for (const event2 of history2.events) this.feeds.append(session2.feed, event2);
+        for (const event2 of history2.events) {
+          if (event2.type === "user.message" && typeof event2.id === "string") session2.seenUserItems.add(event2.id);
+          this.feeds.append(session2.feed, event2);
+        }
       }
       this.streams.set(session2.streamId, session2);
       session2.state();
@@ -139778,6 +141149,25 @@ var HiveHost = class {
         if (mode2 && session2.mode !== mode2 && !backendDefault) {
           await this.setMode(session2, mode2);
         }
+        if (agent.id === "codex" && !forRoom) {
+          const catalog = await loadModelDirectory({
+            request: (method, params) => this.peer.call({ method, params })
+          }).catch(() => void 0);
+          if (!this.streams.has(session2.streamId) || this.closed) throw new Error("closed");
+          if (catalog) {
+            const effective = projectCodexModel(result);
+            const saved = projectCodexModel(thread);
+            session2.currentModel = effective.model ?? saved.model ?? history2?.model ?? catalog.default.model;
+            session2.currentEffort = effective.reasoningEffort ?? saved.reasoningEffort ?? history2?.effort;
+            session2.models = catalog.models;
+            session2.state();
+          }
+          if (history2?.goalActive) {
+            const goal = await this.peer.call({ method: "thread/goal/get", params: { threadId: session2.sessionId } }).catch(() => void 0);
+            if (!this.streams.has(session2.streamId) || this.closed) throw new Error("closed");
+            session2.goal(record5(goal).goal);
+          }
+        }
       } catch (error62) {
         this.forget(session2);
         await this.closeStream(session2).catch(() => {
@@ -139785,6 +141175,7 @@ var HiveHost = class {
         throw error62;
       }
       if (!forRoom) {
+        if (agent.id === "codex") this.feeds.allowDirectChat(session2.feed);
         this.sessions.set(session2.key, session2);
         this.publish();
       }
@@ -139809,6 +141200,9 @@ var HiveHost = class {
         const operation = parsed.data.args.request.op;
         logger2?.warn("hive request rejected", { operation, field: "mode", reason: "unavailable" });
         return { ok: false, error: { code: "unsupported", message: "This agent does not offer the selected mode. Choose its default mode." } };
+      }
+      if (error62 instanceof ModeBusy) {
+        return { ok: false, error: { code: "busy", message: "Wait for the current turn or permission change to finish." } };
       }
       return { ok: false, error: { code: "failed", message: "Agent operation could not be confirmed." } };
     }
@@ -139853,12 +141247,19 @@ var HiveHost = class {
       return { sessions: Array.from(threads, ([id7, thread]) => ({
         id: id7,
         cwd: thread.cwd,
-        title: thread.name ?? thread.preview,
-        updatedAt: goCodexUpdatedAt(thread.updatedAt)
+        title: goCodexTitle(thread),
+        updatedAt: goCodexUpdatedAt(thread.updatedAt),
+        model: projectCodexModel(thread).model
       })) };
     }
     if (req.op === "open") {
-      return (await this.open(this.agent(req.backend), req.target, req.mode)).view();
+      return (await this.open(
+        this.agent(req.backend),
+        req.target,
+        req.mode,
+        false,
+        req.backend === "codex" && req.target.kind === "resume"
+      )).view();
     }
     if (req.op === "room-open") {
       if (req.agents[0].includes("@") || this.rooms.size >= 16) throw new Error("invalid-room");
@@ -139902,7 +141303,7 @@ var HiveHost = class {
         req.title ?? req.text.slice(0, 80),
         req.each === true,
         async (key, text) => {
-          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID28() } });
+          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID29() } });
           if (!record5(result).accepted) throw new Error("not-accepted");
         },
         async (key) => {
@@ -139954,28 +141355,147 @@ var HiveHost = class {
       return {};
     }
     const session2 = this.sessions.get(req.key);
-    if (!session2 && req.op === "attach") throw new NotLive();
-    if (!session2) throw new Error("not-live");
+    if (!session2 && req.op === "attach") {
+      const nativeId2 = req.key.startsWith("codex/") ? req.key.slice("codex/".length) : "";
+      if (!nativeId2 || !this.available()) throw new NotLive();
+      try {
+        return (await this.open(this.agent("codex"), { kind: "resume", sessionId: nativeId2 }, void 0, false, true)).view();
+      } catch {
+        throw new NotLive();
+      }
+    }
+    if (!session2) throw new NotLive();
     if (session2.visitor && (req.op === "mode" || req.op === "close" || req.op === "submit" && visitor !== session2.visitor)) throw new Error("seat-unavailable");
     if (session2.room && this.changingRooms.has(session2.room.id) && req.op !== "cancel") throw new Error("busy");
     const threadId = session2.sessionId;
     const backend = this.agent(session2.agent.id).acp;
     if (req.op === "mode") {
       if (session2.room) throw new ModeUnavailable();
+      if (session2.agent.id === "codex" && session2.busy && session2.modeChange === "idle") {
+        if (!acceptsMode(session2.agent, req.mode)) throw new ModeUnavailable();
+        session2.deferredMode = req.mode;
+        session2.emit("notice", { level: "info", text: "The permission mode will change after the current Codex turn ends." });
+        return { mode: req.mode, deferred: true };
+      }
       await this.setMode(session2, req.mode);
       return { mode: session2.mode, synthetic: session2.syntheticBypass };
     }
-    if (session2.modeChange === "pending" || req.op === "submit" && session2.modeChange === "unconfirmed") throw new Error("mode-unconfirmed");
     if (req.op === "attach") return session2.view();
+    if (session2.modeChange === "pending" || req.op === "submit" && session2.modeChange === "unconfirmed") throw new Error("mode-unconfirmed");
+    if (req.op === "put-file") {
+      if (!this.uploadCodexFile || session2.agent.id !== "codex" || session2.room || session2.visitor) {
+        throw new Error("upload-unavailable");
+      }
+      const part = this.files.receive(session2.key, req.name, req.data, req.more, req.upload);
+      if (part.upload !== void 0) return part;
+      return this.uploadCodexFile(session2.sessionId, req.name, part.bytes, this.lifetime.signal, () => {
+        if (this.closed || this.sessions.get(session2.key) !== session2) throw new Error("closed");
+      });
+    }
+    if (req.op === "context") {
+      if (!session2.context) throw new Error("context-unavailable");
+      return session2.context;
+    }
+    if (req.op === "account") {
+      if (session2.agent.id !== "codex" || session2.room || session2.visitor) throw new Error("unsupported");
+      const [account, quota] = await Promise.all([
+        this.peer.call({ method: "account/read", params: {} }),
+        this.peer.call({ method: "account/rateLimits/read", params: {} }).catch(() => void 0)
+      ]);
+      return { ...record5(account), ...record5(quota) };
+    }
+    if (req.op === "model") {
+      if (session2.room || session2.visitor || !session2.models?.has(req.model)) return { kind: "unavailable" };
+      if (req.model !== session2.model) {
+        const { current } = session2.reasoning;
+        session2.selectedModel = req.model;
+        session2.selectedEffort = session2.reasoning.levels.some(({ id: id7 }) => id7 === current) ? current : null;
+        session2.emit("model.changed", { model: req.model, source: "user" });
+        session2.emit("effort.changed", { effort: session2.selectedEffort });
+        session2.state();
+      }
+      return { kind: "switched" };
+    }
+    if (req.op === "effort") {
+      const { levels: levels2 } = session2.reasoning;
+      if (session2.room || session2.visitor || !levels2.length || req.effort !== null && !levels2.some(({ id: id7 }) => id7 === req.effort)) {
+        throw new Error("effort-unavailable");
+      }
+      session2.selectedEffort = req.effort;
+      session2.emit("effort.changed", { effort: req.effort });
+      session2.state();
+      return {};
+    }
     if (req.op === "submit") {
-      const { clientMessageId, text } = req.input;
-      if (session2.busy || session2.submitted.has(clientMessageId) || session2.submitted.size >= 2048) {
-        return { accepted: false, reason: "busy" };
+      const { clientMessageId, text, images = [] } = req.input;
+      if (images.length && (session2.agent.id !== "codex" || session2.room || session2.visitor || images.reduce((bytes, image) => bytes + Buffer.byteLength(image.base64, "base64"), 0) > maxGoImageBytes)) {
+        return { accepted: false, reason: "Image input is unavailable or exceeds 2 MiB.", dropped: true };
+      }
+      const input4 = codexPromptInput([
+        ...text ? [{ type: "text", text }] : [],
+        ...images.map(({ mediaType, base64: data2 }) => ({ type: "image", mediaType, data: data2 }))
+      ]);
+      if (!input4) return { accepted: false, reason: "Unsupported image input.", dropped: true };
+      if (session2.submitted.has(clientMessageId) || session2.queued.has(clientMessageId) || session2.submitted.size >= 2048) {
+        return { accepted: false, reason: "busy", dropped: true };
+      }
+      if (text.trim() === "/quota" && !images.length && session2.agent.id === "codex" && !session2.room && !session2.visitor) {
+        session2.submitted.add(clientMessageId);
+        const quota = await this.peer.call({ method: "account/rateLimits/read", params: {} }).catch(() => void 0);
+        if (this.closed || this.sessions.get(session2.key) !== session2) throw new NotLive();
+        session2.userMessage(req.input);
+        session2.emit("notice", { level: "info", text: formatCodexWeeklyQuota(quota) });
+        session2.state();
+        return { accepted: true };
+      }
+      if (req.placement === "steer") {
+        if (session2.agent.id !== "codex") {
+          return { accepted: false, reason: "No active Codex turn to steer.", dropped: true };
+        }
+        if (!session2.busy || !session2.turnId) {
+          const turn2 = session2.turn;
+          const metadata = record5(await this.peer.call({ method: "thread/read", params: { threadId, includeTurns: false } }));
+          const thread = record5(metadata.thread);
+          const status2 = thread.id === threadId ? string4(record5(thread.status).type) : void 0;
+          const history2 = status2 === "active" ? await this.peer.call({ method: "dsh/sessionHistory", params: { threadId, maxMessages: 1 } }) : void 0;
+          if (this.closed || this.sessions.get(session2.key) !== session2) throw new NotLive();
+          if (session2.turn !== turn2 || session2.modeChange !== "idle" || session2.submitted.has(clientMessageId) || session2.queued.has(clientMessageId) || session2.submitted.size >= 2048) {
+            return { accepted: false, reason: "busy", dropped: true };
+          }
+          const turnId = isCodexNativeHistoryPage(history2, "codex:" + threadId) ? history2.activeTurnId : void 0;
+          if (turnId !== void 0 && (!session2.turnId || session2.turnId === turnId)) {
+            session2.frame("turn/started", { turn: { id: turnId } });
+            this.publish();
+          } else if (status2 !== "idle" && status2 !== "notLoaded" || session2.busy) {
+            return { accepted: false, reason: "No active Codex turn could be confirmed. Try again once the session updates.", dropped: true };
+          }
+        }
+        if (session2.busy && session2.turnId) {
+          session2.submitted.add(clientMessageId);
+          session2.pendingUserPrompts.set(clientMessageId, promptDigest(input4));
+          try {
+            await this.peer.call({ method: "turn/steer", params: { threadId, expectedTurnId: session2.turnId, input: input4 } });
+          } catch (error62) {
+            session2.pendingUserPrompts.delete(clientMessageId);
+            throw error62;
+          }
+          session2.userMessage(req.input);
+          return { accepted: true };
+        }
+      }
+      if (session2.busy) {
+        if (req.placement === "followup" && session2.agent.id === "codex" && !session2.room && !session2.visitor && session2.queued.size < 8) {
+          session2.queued.set(clientMessageId, req.input);
+          session2.queueState();
+          return { accepted: true };
+        }
+        return { accepted: false, reason: "busy", dropped: true };
       }
       session2.submitted.add(clientMessageId);
       session2.busy = true;
       const turn = ++session2.turn;
-      session2.emit("user.message", { id: clientMessageId, anchor: clientMessageId, text, source: "user", blocks: [] });
+      if (session2.agent.id === "codex") session2.pendingUserPrompts.set(clientMessageId, promptDigest(input4));
+      session2.userMessage(req.input);
       session2.emit("turn.start", { origin: "user" });
       session2.state();
       this.publish();
@@ -139990,10 +141510,24 @@ var HiveHost = class {
           if (session2.busy && session2.turn === turn) session2.turnId = string4(reply.turnId) ?? String(turn);
           return { accepted: true };
         }
-        const result = record5(await this.peer.call({ method: "turn/start", params: { threadId, input: [{ type: "text", text }] } }));
+        if (session2.needsResume) {
+          const resumed = await this.peer.call({ method: "thread/resume", params: { threadId } });
+          session2.nativeMode = confirmedCodexMode(resumed);
+          session2.lastConfirmedMode = void 0;
+          session2.needsResume = false;
+          session2.state();
+        }
+        const effort = session2.selectedEffort === null ? session2.reasoning.defaultEffort : session2.selectedEffort;
+        const result = record5(await this.peer.call({ method: "turn/start", params: {
+          threadId,
+          input: input4,
+          ...session2.selectedModel === void 0 ? {} : { model: session2.selectedModel },
+          ...effort === void 0 ? {} : { effort }
+        } }));
         if (session2.busy && session2.turn === turn) session2.turnId ??= string4(record5(result.turn).id);
         return { accepted: true };
       } catch (error62) {
+        session2.pendingUserPrompts.delete(clientMessageId);
         if (session2.busy && session2.turn === turn && !session2.turnId) {
           session2.finish("failed");
           this.publish();
@@ -140102,6 +141636,7 @@ var HiveHost = class {
     for (const session2 of this.sessions.values()) session2.syntheticBypass = false;
     this.deletedRooms.clear();
     this.rooms.clear();
+    this.files.clear();
     this.sessions.clear();
     this.streams.clear();
   }
@@ -140270,6 +141805,13 @@ var HostPluginRuntime = class {
         remoteSettingsEntryId,
         botAllowed
       ) : void 0;
+      const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
+        peerGateway,
+        () => harnessSessionGeneration(this.harnessVersion) === "v3",
+        (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+        (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
+        lookupHarnessSessionRoot
+      ), void 0, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload);
       if (codex && harnessRemote && peerGateway) {
         const dsh = harnessSessionGeneration(this.harnessVersion) === "v3" ? { bridge: harnessRemote, gateway: peerGateway } : void 0;
         const toggle = (enabled) => {
@@ -140280,7 +141822,10 @@ var HostPluginRuntime = class {
             cursor3,
             () => this.acp.availableBackends(),
             dsh,
-            () => this.codex.hiveWorkspaceRoots(context.connectionId)
+            () => this.codex.hiveWorkspaceRoots(context.connectionId),
+            (threadId, name2, bytes, signal, assertCurrent) => uploadRemoteBuffer({
+              rpc: (method, params) => workspaceUpload.call(method, params)
+            }, "codex:" + threadId, name2, bytes, signal, assertCurrent)
           ) : void 0;
           harnessRemote.setHive(hive);
         };
@@ -140309,13 +141854,6 @@ var HostPluginRuntime = class {
         )),
         botAllowed
       );
-      const workspaceUpload = new WorkspaceUploadHost(workspaceUploadRootResolver(
-        peerGateway,
-        () => harnessSessionGeneration(this.harnessVersion) === "v3",
-        (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-        (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
-        lookupHarnessSessionRoot
-      ), void 0, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload);
       const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
         peerGateway,
         () => harnessSessionGeneration(this.harnessVersion) === "v3",
@@ -141371,7 +142909,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
+import { randomUUID as randomUUID30 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -141417,7 +142955,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID29) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID30) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -141545,7 +143083,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID30 } from "node:crypto";
+import { randomUUID as randomUUID31 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -141608,7 +143146,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID30();
+  const id7 = randomUUID31();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {
@@ -142288,13 +143826,24 @@ var pluginSettingsNamespace = "ds-harness-remote";
 var DEFAULT_ENTRY_ID = "ds-harness-remote";
 var INCLUDE_ENTRY_PREFIX = "include:";
 function apply(ctx, entry2 = void 0) {
+  const disposeReload = watchDesktopBundle(import.meta.url, (implementation, selection) => ctx.plugin({
+    name: "ds-harness-remote-desktop-runtime",
+    apply: (child) => implementation(child, entry2, ctx, selection)
+  }), applyDesktop, () => {
+    const client = safeGetService2(ctx, "dsHarnessRemoteClient") ?? safeGetService2(rootContext(ctx), "dsHarnessRemoteClient");
+    return client?.desktopReloadSelection?.();
+  }, (message) => ctx.logger.info(message));
+  if (disposeReload === void 0) applyDesktop(ctx, entry2);
+  else ctx.effect(() => disposeReload, "ds-harness-remote local code reload");
+}
+function applyDesktop(ctx, entry2, pluginCtx = ctx, reloadSelection) {
   ctx.inject(["webServer"], observeWebRoutes);
   const readConfig = () => readEntryConfig(entry2);
-  const entryId = locateEntryId(ctx);
+  const entryId = locateEntryId(pluginCtx);
   ctx.inject(["settings"], (settingsContext) => {
     const settings = settingsContext.settings;
     if (isLegacySettingsProvider(settings)) return;
-    settingsContext.effect(() => settings.configure({ auto: false }, ctx.fiber));
+    settingsContext.effect(() => settings.configure({ auto: false }, pluginCtx.fiber));
   });
   const activateWhenCarrierReady = async (runtimeContext) => {
     const gateway = runtimeContext.get("typertGateway");
@@ -142349,7 +143898,7 @@ function apply(ctx, entry2 = void 0) {
     const startActiveRuntime = async (activeContext) => {
       await disposePendingControl?.();
       disposePendingControl = void 0;
-      await activate(activeContext, readConfig, entryId, false, ctx);
+      await activate(activeContext, readConfig, entryId, false, pluginCtx, reloadSelection);
     };
     if (new TypertGatewaySwitch(gateway).supportsCarrier()) {
       return startActiveRuntime(runtimeContext);
@@ -142369,7 +143918,7 @@ function applyTuiHost(ctx, entry2) {
     await activate(runtimeContext, readConfig, entryId, true, ctx);
   });
 }
-async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, pluginCtx = ctx) {
+async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, pluginCtx = ctx, reloadSelection) {
   const settings = ctx.get("settings");
   const connection = ctx.get("connection");
   const logStore = createHostLogStore(ctx);
@@ -142779,6 +144328,9 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
     return;
   }
   await ctx.effect(async () => {
+    if (clientRuntime !== void 0 && reloadSelection !== void 0) {
+      clientRuntime.prepareDesktopReloadSelection(reloadSelection);
+    }
     const bus = rootContext(ctx)?.events ?? ctx.events;
     const disposeTaskEvents = bus?.on === void 0 ? void 0 : bindHarnessTaskEvents(bus, () => closed ? void 0 : runtime?.attentionTracker());
     const disposeVolatileUpdate = pluginCtx.on?.("loader/volatile-update", () => {
@@ -142823,6 +144375,11 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           }
         })();
         await startup;
+        if (clientRuntime !== void 0 && reloadSelection !== void 0) {
+          void clientRuntime.restoreDesktopReloadSelection(reloadSelection).catch((error62) => {
+            logger2.warn("Remote Desktop could not restore the selection after reload", { code: safeErrorCode(error62) });
+          });
+        }
         if (connection !== void 0) updateChecker.start();
       } catch (error62) {
         clientActive = false;
@@ -143150,6 +144707,7 @@ export {
   ServerCredentialsInvalidError,
   TypertGatewaySwitch,
   apply,
+  applyDesktop,
   applyTuiHost,
   fingerprint2 as fingerprint,
   name,

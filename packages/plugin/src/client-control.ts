@@ -35,6 +35,7 @@ export interface ClientControlContext {
   readonly openRemoteWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
   readonly openCodexWorkspace: (targetDeviceId: string, workspaceId: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
   readonly createCodexWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
+  readonly deleteCodexSession: (targetDeviceId: string, sessionId: string, signal: AbortSignal) => Promise<{ deleted: true }>
   readonly listCursorWorkspaces: (targetDeviceId: string, signal?: AbortSignal, backend?: string) => Promise<AcpVirtualWorkspaceView[]>
   readonly openCursorWorkspace: (targetDeviceId: string, workspaceId: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
   readonly createCursorWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
@@ -185,6 +186,13 @@ function buildWorkspaceHandlers(context: ClientControlContext): readonly Control
 
 function buildCodexHandlers(context: ClientControlContext): readonly ControlEndpointEntry[] {
   return [
+    ['codex.session.delete', (payload, signal) => {
+      const value = record(payload)
+      if (typeof value.targetDeviceId !== 'string' || typeof value.sessionId !== 'string' || !value.sessionId.startsWith('codex:')) {
+        throw new ClientModeError('INVALID_MESSAGE', 'A Host and CodeX session are required.')
+      }
+      return context.deleteCodexSession(value.targetDeviceId, value.sessionId, signal)
+    }],
     ['codex.workspaces.list', (payload, signal) => {
       const value = record(payload)
       if (typeof value.targetDeviceId !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'A Host is required.')
@@ -203,6 +211,14 @@ function buildCodexHandlers(context: ClientControlContext): readonly ControlEndp
         throw new ClientModeError('INVALID_MESSAGE', 'A Host and CodeX project directory are required.')
       }
       return context.createCodexWorkspace(value.targetDeviceId, value.path, signal)
+    }],
+    ['codex.weeklyQuota', (payload, signal) => {
+      const { targetDeviceId } = record(payload)
+      const remote = context.activeCodexRemote()
+      if (typeof targetDeviceId !== 'string' || remote?.target.deviceId !== targetDeviceId) {
+        throw new ClientModeError('CANCELLED', 'The CodeX Host changed.')
+      }
+      return new CodexRemoteClient(remote.client).request('account/rateLimits/read', {}, signal)
     }],
     ['codex.call', (payload, signal) => {
       const value = record(payload)

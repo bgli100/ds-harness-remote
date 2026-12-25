@@ -63,12 +63,15 @@ interface AssistantStreamAttempt {
 export interface FollowState {
   sessionId: string
   threadId: string
+  sessionGeneration: 'legacy' | 'v3'
   queue: AsyncValueQueue
   nextSeq: number
   turn: number
+  step: number
   stepOpen: boolean
   startedItems: Set<string>
   completedItems: Set<string>
+  deliveredUserItems: Set<string>
   streamedBlocks: Map<string, StreamedBlock>
   nextBlockIndex: number
   streamActive: boolean
@@ -119,7 +122,10 @@ export function codexPromptInput(content: unknown[]): JsonRecord[] | undefined {
   return input
 }
 
-export function codexPermissionsProjection(preset: CodexPermissionPreset | undefined): unknown {
+export function codexPermissionsProjection(
+  preset: CodexPermissionPreset | undefined,
+  lastConfirmed?: CodexPermissionPreset,
+): unknown {
   return {
     options: [
       {
@@ -133,7 +139,8 @@ export function codexPermissionsProjection(preset: CodexPermissionPreset | undef
         description: 'Full Host file access without approval prompts for subsequent turns in this virtual Session.',
       },
     ],
-    currentValue: preset ?? 'Host settings (not reported)',
+    currentValue: preset ?? lastConfirmed ?? 'Host settings (not reported)',
+    ...(preset === undefined && lastConfirmed !== undefined ? { lastConfirmedValue: lastConfirmed } : {}),
   }
 }
 

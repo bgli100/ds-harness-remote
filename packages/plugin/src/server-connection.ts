@@ -65,6 +65,7 @@ import type { AuthenticatedPeerChannel } from './types.js'
 import { PLUGIN_VERSION } from './version.js'
 import { isIpv6OnLink } from './ipv6-on-link.js'
 import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
+import { privateTurnForPeer, privateTurnPreferences } from './private-turn.js'
 
 interface WebSocketLike {
   readonly readyState: number
@@ -93,6 +94,7 @@ interface PendingTunnel {
   noise: NoiseIkSession
   transport: 'negotiating' | SelectedTransport
   transportMode?: 'LAN' | 'P2P' | 'TURN'
+  privateTurn?: true
   rtc?: RtcDataChannelTransport
   rtcOfferCount?: number
   drainingRtcs?: Set<RtcDataChannelTransport>
@@ -1125,6 +1127,7 @@ export class HostServerConnection {
       connectionId: shortId(tunnel.connectionId),
       peerDeviceId: shortId(tunnel.peer.deviceId),
       transport: mode,
+      ...(mode === 'TURN' && tunnel.privateTurn === true ? { route: 'private-turn' } : {}),
     })
   }
 
@@ -1185,10 +1188,14 @@ export class HostServerConnection {
       this.logger.warn('webrtc offer ignored: no RTC backend available', { connectionId: shortId(tunnel.connectionId) })
       return
     }
-    let iceServers: RtcIceServer[] = []
+    const [fallback, preferred] = privateTurnPreferences()
+    const usePrivateTurn = tunnel.preferredTransports.length === 2
+      && tunnel.preferredTransports[0] === fallback && tunnel.preferredTransports[1] === preferred
+    const privateTurn = usePrivateTurn ? privateTurnForPeer(tunnel.peer.deviceId) : undefined
+    let iceServers: RtcIceServer[] = privateTurn === undefined ? [] : [privateTurn.server]
     let iceFetchFailed = false
     try {
-      iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl)
+      if (privateTurn === undefined) iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl)
     } catch (error) {
       iceFetchFailed = true
       this.logger.warn('TURN credentials unavailable; trying direct candidates', {
@@ -1206,7 +1213,7 @@ export class HostServerConnection {
     // Empty / TURN-only lists must not silently fall back to a hardcoded
     // public STUN server in the RTC backend (#965): warn explicitly and
     // gather host candidates only (plus TURN relay candidates if present).
-    warnIfNoStunIceServer(this.logger, iceServers, {
+    if (privateTurn === undefined) warnIfNoStunIceServer(this.logger, iceServers, {
       connectionId: shortId(tunnel.connectionId),
       reason: iceFetchFailed
         ? 'fetch-failed'
@@ -1218,6 +1225,7 @@ export class HostServerConnection {
       role: 'responder',
       factory: this.rtcFactory,
       iceServers,
+      ...(privateTurn === undefined ? {} : { iceTransportPolicy: 'relay' }),
       onSignal: signal => this.sendRtcSignal(tunnel, signal),
       negotiateTimeoutMs: this.webRtcNegotiateTimeoutMs,
       label: `host<-${tunnel.peer.deviceId}`,
@@ -1233,6 +1241,7 @@ export class HostServerConnection {
       },
     })
     tunnel.rtc = rtc
+    if (privateTurn !== undefined) tunnel.privateTurn = true
     rtc.onMessage(data => tunnel.channel?.receive(undefined, data))
     rtc.onClose(() => {
       void this.handleRtcFailed(tunnel, rtc, new RtcConnectError('RTC_CLOSED', 'WebRTC data channel closed.'))
