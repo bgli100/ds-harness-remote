@@ -1,0 +1,6 @@
+{
+  "repository": "owner/ds-harness-remote",
+  "branch": "desktop-fork",
+  "destination": "/absolute/path/to/installed/ds-harness-remote/dist",
+  "cache": "/absolute/path/to/desktop-fork-cache"
+}

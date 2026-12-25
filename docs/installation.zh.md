@@ -18,6 +18,16 @@ Web Host 改用实际启动它的 `dsh`、`DSH_HOME` 和 profile（通常为 `we
 
 本机 Remote 弹窗只有在 registry 检查发现新版、且官方管理器确认该安装可更新时，才提供在线升级；其他安装来源保留发布页链接。更新 Remote 会中断它承载的连接，请在运行该插件的本机操作。升级或降级前停止全部 Harness 进程并备份 profile 与凭据，锁与降级步骤见[接入指南](plugin-integration.md)。
 
+## 从 fork 更新本地目录安装
+
+发布者验证插件后，将生成的 `index.js` 和 `client.github.js` 随源码推送到 fork 的发布分支。
+本地部署可使用 [配置模板](../packages/plugin/examples/desktop-fork.example.json) 创建
+`desktop-fork.local.json`，填写 fork、发布分支、插件的 `dist` 目录和本地缓存目录。
+在 `dist` 中创建 `desktop-hot-reload` 文件后，可由本机定时器运行
+`python3 scripts/sync-desktop-fork.py /path/to/desktop-fork.local.json`。
+更新器通过 GitHub API 读取同一个 Git 提交中的两个 bundle，核对内容后先写客户端 bundle，再替换 Node 入口以触发热重载。
+私有 TURN 和配对信息由本机独立配置。
+
 ## Linux：DSH + 一次性注册 + 开机自启
 
 **Linux 必须以 root 运行。系统服务以 root 运行，Remote Host、Agent 工具和远程终端也具有 root 权限。请仅向可信账号开放此服务器。** 当前不支持通过此安装器配置非 root 服务用户。
