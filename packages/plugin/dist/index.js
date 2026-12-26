@@ -90913,7 +90913,6 @@ async function loadCatalog(client, signal, pendingThreads, blankThreads) {
     loadCodexProjects(client, signal),
     loadCodexThreads(client, signal)
   ]);
-  let projects = projectsResult;
   if (pendingThreads !== void 0) {
     const listedIndices = new Map(threads.map((thread, index) => [string4(thread.id), index]));
     const missing = [];
@@ -90936,17 +90935,22 @@ async function loadCatalog(client, signal, pendingThreads, blankThreads) {
     }
     threads.unshift(...missing);
   }
-  if (projects.length === 0) {
-    projects = deriveCodexCwdWorkspaces(threads).map((workspace2) => ({
-      id: workspace2.id,
-      derived: true,
-      name: workspace2.name,
-      roots: [{ path: workspace2.path }],
-      position: workspace2.position,
-      createdAt: workspace2.createdAt,
-      updatedAt: workspace2.updatedAt
-    }));
-  }
+  const projectIds = new Set(projectsResult.map((project2) => project2.id));
+  const roots = projectsResult.flatMap((project2) => project2.roots.map((root2) => root2.path));
+  const exactRoots = new Set(roots.map(normalizePathForCompare));
+  const unassigned = roots.length === 0 ? threads : threads.filter((thread) => {
+    const cwd2 = string4(thread.cwd);
+    return cwd2 !== void 0 && !projectIds.has(string4(thread.projectId) ?? "") && !exactRoots.has(normalizePathForCompare(cwd2)) && roots.some((root2) => containsPath(root2, cwd2));
+  });
+  const projects = [...projectsResult, ...deriveCodexCwdWorkspaces(unassigned).map((workspace2) => ({
+    id: workspace2.id,
+    derived: true,
+    name: workspace2.name,
+    roots: [{ path: workspace2.path }],
+    position: workspace2.position,
+    createdAt: workspace2.createdAt,
+    updatedAt: workspace2.updatedAt
+  }))];
   const projected = threads.map((thread) => {
     const session2 = projectCodexThread(thread);
     return session2 === void 0 ? void 0 : { thread, session: session2 };
@@ -91106,7 +91110,8 @@ function findProjectWorkspace(thread, session2, projects, workspaceByProjectId) 
   const explicitWorkspace = explicitProjectId === void 0 ? void 0 : workspaceByProjectId.get(explicitProjectId);
   if (explicitWorkspace !== void 0) return explicitWorkspace;
   if (session2.cwd === void 0) return void 0;
-  const match = projects.flatMap((project2) => project2.roots.map((root2) => ({ project: project2, root: root2 }))).filter((value) => containsPath(value.root.path, session2.cwd)).sort((left, right) => {
+  const cwd2 = session2.cwd;
+  const match = projects.flatMap((project2) => project2.roots.map((root2) => ({ project: project2, root: root2 }))).filter(({ project: project2, root: root2 }) => project2.derived ? normalizePathForCompare(root2.path) === normalizePathForCompare(cwd2) : containsPath(root2.path, cwd2)).sort((left, right) => {
     const length = right.root.path.length - left.root.path.length;
     if (length !== 0) return length;
     const position = left.project.position - right.project.position;

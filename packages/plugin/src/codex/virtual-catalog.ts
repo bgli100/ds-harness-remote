@@ -106,7 +106,6 @@ export async function loadCatalog(
     loadCodexProjects(client, signal),
     loadCodexThreads(client, signal),
   ])
-  let projects = projectsResult
   if (pendingThreads !== undefined) {
     const listedIndices = new Map(threads.map((thread, index) => [string(thread.id), index]))
     const missing: JsonRecord[] = []
@@ -132,17 +131,26 @@ export async function loadCatalog(
     }
     threads.unshift(...missing)
   }
-  if (projects.length === 0) {
-    projects = deriveCodexCwdWorkspaces(threads).map(workspace => ({
-      id: workspace.id,
-      derived: true,
-      name: workspace.name,
-      roots: [{ path: workspace.path }],
-      position: workspace.position,
-      createdAt: workspace.createdAt,
-      updatedAt: workspace.updatedAt,
-    }))
-  }
+  const projectIds = new Set(projectsResult.map(project => project.id))
+  const roots = projectsResult.flatMap(project => project.roots.map(root => root.path))
+  const exactRoots = new Set(roots.map(normalizePathForCompare))
+  // A phone can create a Codex thread by cwd alone. Keep its exact folder
+  // visible even when the only registered project is an enclosing directory.
+  // An existing project ID wins, and an unlisted path gains no authority.
+  const unassigned = roots.length === 0 ? threads : threads.filter(thread => {
+    const cwd = string(thread.cwd)
+    return cwd !== undefined && !projectIds.has(string(thread.projectId) ?? '')
+      && !exactRoots.has(normalizePathForCompare(cwd)) && roots.some(root => containsPath(root, cwd))
+  })
+  const projects = [...projectsResult, ...deriveCodexCwdWorkspaces(unassigned).map(workspace => ({
+    id: workspace.id,
+    derived: true as const,
+    name: workspace.name,
+    roots: [{ path: workspace.path }],
+    position: workspace.position,
+    createdAt: workspace.createdAt,
+    updatedAt: workspace.updatedAt,
+  }))]
   const projected = threads.map(thread => {
     const session = projectCodexThread(thread)
     return session === undefined ? undefined : { thread, session }
@@ -325,9 +333,12 @@ function findProjectWorkspace(
   const explicitWorkspace = explicitProjectId === undefined ? undefined : workspaceByProjectId.get(explicitProjectId)
   if (explicitWorkspace !== undefined) return explicitWorkspace
   if (session.cwd === undefined) return undefined
+  const cwd = session.cwd
   const match = projects
     .flatMap(project => project.roots.map(root => ({ project, root })))
-    .filter(value => containsPath(value.root.path, session.cwd!))
+    .filter(({ project, root }) => project.derived
+      ? normalizePathForCompare(root.path) === normalizePathForCompare(cwd)
+      : containsPath(root.path, cwd))
     .sort((left, right) => {
       const length = right.root.path.length - left.root.path.length
       if (length !== 0) return length

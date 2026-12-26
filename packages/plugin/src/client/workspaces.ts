@@ -1281,7 +1281,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3)
     // Runtime features already validate both negotiated capabilities and
     // workspace readiness, including the existing CodeX legacy fallback.
-    const codexAvailable = status?.remoteFeatures?.codex === true
+    const codexAvailable = codexWorkspaces.length > 0 || status?.remoteFeatures?.codex === true
     const cursorAvailable = status?.remoteFeatures?.cursor === true
     const antigravityAvailable = status?.remoteFeatures?.antigravity === true
     const piAvailable = status?.remoteFeatures?.pi === true

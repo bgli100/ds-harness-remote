@@ -64,6 +64,8 @@ Remote 仅给自身 App Server 设置零空闲卸载延迟，不改变桌面端�
 
 可见 Workspace 优先来自 Codex App Server 的 `project/list`。当该接口不可用或没有可用根目录时，
 Host 可以使用 `thread/list` 已返回的绝对 `cwd` 精确生成只读后备 Workspace。
+Desktop 也会为已获授权且未指定项目的会话显示它的准确工作目录。若这个目录位于已登记项目下，
+而主机目录没有同路径的项目，Desktop 会将它显示为临时 Codex 工作区。已有项目 ID 的会话继续归入该项目。
 
 新增 Workspace 通过固定白名单中的 `project/create` 写入 Codex 项目目录。Host 只接受单个现存绝对
 目录，并在调用 App Server 前执行 `realpath` 和目录类型校验；成功后 Client 重新读取 `project/list`，

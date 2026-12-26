@@ -423,6 +423,41 @@ describe('CodexVirtualHarness', () => {
     await emptyTarget.close()
   })
 
+  it('shows exact Codex folders for workspace-less mobile threads and preserves registered project assignments', async () => {
+    const client = fakeCodex([
+      codexThread('from_go', '/workspace/repo/mobile', 'From Go'),
+      codexThread('explicit_parent', '/workspace/repo/mobile', 'Parent project', 'repo-project'),
+      codexThread('registered_root', '/workspace/repo/registered/', 'Registered child'),
+      codexThread('outside', '/workspace/outside', 'Outside project'),
+    ], { projects: [
+      codexProject('repo-project', 'Repo', ['/workspace/repo'], 0),
+      codexProject('registered', 'Registered', ['/workspace/repo/registered'], 1),
+    ] })
+
+    const groups = await discoverCodexVirtualWorkspaces(client)
+    expect(groups).toEqual([
+      expect.objectContaining({ workspaceId: 'codex-workspace:project:repo-project', sessionIds: ['codex:thr_1', 'codex:explicit_parent'] }),
+      expect.objectContaining({ workspaceId: 'codex-workspace:project:registered', sessionIds: ['codex:registered_root'] }),
+      expect.objectContaining({ path: '/workspace/repo/mobile', sessionIds: ['codex:from_go'] }),
+    ])
+    const mobile = groups[2]!
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    try {
+      await target.selectWorkspace(mobile.workspaceId)
+      expect(target.workspaceBaseline?.items).toContainEqual(expect.objectContaining({
+        workspaceId: mobile.workspaceId, sessionIds: ['codex:from_go'],
+      }))
+      const signal = new AbortController().signal
+      await expect(target.dispatch('session/create', { args: { request: { workspaceId: mobile.workspaceId } } }, signal))
+        .resolves.toMatchObject({ ok: true })
+      expect(client.request).toHaveBeenCalledWith('thread/start', expect.objectContaining({ cwd: mobile.path }), signal)
+      const start = client.request.mock.calls.find(([method]) => method === 'thread/start')
+      expect(start?.[1]).not.toHaveProperty('projectId')
+    } finally {
+      await target.close()
+    }
+  })
+
   it('discovers cross-provider threads on the last allowed page and rejects a repeating cursor', async () => {
     const client = fakeCodex()
     const original = client.request.getMockImplementation()!
@@ -1747,15 +1782,18 @@ describe('CodexVirtualHarness', () => {
       client.request.mockImplementation(async (method, params) => {
         const response = await request(method, params)
         return method === 'thread/list' ? {
-          data: [{ ...codexThread('mobile', '/workspace/repo', 'From Go'), ...activity }, ...response.data],
+          data: [{ ...codexThread('mobile', '/workspace/repo/mobile', 'From Go'), ...activity }, ...response.data],
         } : response
       })
       await vi.advanceTimersByTimeAsync(10_000)
       await expect(workspace.next()).resolves.toMatchObject({ value: { type: 'replace', value: {
-        items: [expect.objectContaining({ workspaceId: 'codex-workspace:project:repo-project', sessionIds: ['codex:mobile', 'codex:thr_1'] })],
+        items: [
+          expect.objectContaining({ workspaceId: 'codex-workspace:project:repo-project', sessionIds: ['codex:thr_1'] }),
+          expect.objectContaining({ path: '/workspace/repo/mobile', sessionIds: ['codex:mobile'] }),
+        ],
       } } })
       await expect(events.next()).resolves.toMatchObject({ value: { type: 'emit', event: 'api-session/added', args: [
-        expect.objectContaining({ sessionId: 'codex:mobile', cwd: '/workspace/repo', blank: false }),
+        expect.objectContaining({ sessionId: 'codex:mobile', cwd: '/workspace/repo/mobile', blank: false }),
       ] } })
       const projectReads = client.request.mock.calls.filter(([method]) => method === 'project/list').length
       await vi.advanceTimersByTimeAsync(10_000)

@@ -433,8 +433,8 @@ export function projectCodexModel(value: unknown): { model?: string; reasoningEf
 
 /**
  * Builds a deterministic, bounded Workspace fallback from cwd values that the
- * App Server already exposed through thread/list. Callers should use this only
- * when project/list has no usable projects.
+ * App Server already exposed through thread/list. Callers select eligible cwd
+ * values using their existing project and authorization rules.
  */
 export function deriveCodexCwdWorkspaces(values: unknown[]): CodexCwdWorkspace[] {
   const byPath = new Map<string, CodexCwdWorkspace>()
