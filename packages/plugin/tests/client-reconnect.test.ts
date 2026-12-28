@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ClientModeRuntime, remoteHostFeatures } from '../src/client-runtime.js'
 import { ClientReconnect } from '../src/client-reconnect.js'
+import { paginateCodexNativeHistory, projectCodexNativeHistory } from '../src/codex/virtual-history.js'
 import type { ConnectedRemote } from '../src/client-runtime-contract.js'
 import { resolveConfig } from '../src/config.js'
 import { IdentityStore } from '../src/identity-store.js'
@@ -181,6 +182,55 @@ it('retries a temporary CodeX catalog failure and reopens the same workspace aft
   await f.runtime.restoreDesktopReloadSelection(desktopSelection)
   expect(f.runtime.status()).toMatchObject({ connected: true, recoveryGeneration: 2,
     workspaceSelection: { targetDeviceId: 'host-1', workspaceId: workspace!.workspaceId, sessionId: 'codex:thread' },
+  })
+})
+
+it('recovers a sidebar-selected CodeX Thread instead of its empty entry workspace', async () => {
+  const f = await fixture()
+  const thread = { id: 'current', projectId: 'actual', cwd: '/srv/actual', turns: [] }
+  const history = paginateCodexNativeHistory(projectCodexNativeHistory(thread, 'codex:current'), {})
+  let listed = true
+  const respond = (request: ReturnType<typeof decodeMessage>) => {
+    const { method, params } = request.payload as { method: string; params: { method?: string } }
+    if (method === 'codex.app.transfer.open' || method === 'codex.app.transfer.chunk'
+      || method === 'codex.app.transfer.close') return {}
+    if (method === 'codex.app.transfer.commit') return { kind: 'inline', response: history }
+    if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1'] }
+    if (method === 'codex.app.call') {
+      if (params.method === 'project/list') return { data: [
+        { id: 'empty', name: 'Empty', roots: [{ path: '/srv/empty' }] },
+        { id: 'actual', name: 'Actual', roots: [{ path: '/srv/actual' }] },
+      ] }
+      if (params.method === 'thread/list') return { data: listed ? [thread] : [] }
+      if (params.method === 'model/list') return { data: [{ id: 'example', isDefault: true }] }
+      if (params.method === 'dsh/sessionHistory') return history
+    }
+    throw new Error(`Unexpected request: ${method}/${params?.method}`)
+  }
+  f.remotes[0]!.carrier.responseFor = respond
+  await f.runtime.openCodexWorkspace('host-1', 'codex-workspace:project:empty')
+  const opened = await f.gateway.dispatchRpc('session/history', {
+    args: { request: { sessionId: 'codex:current' } },
+  }, new AbortController().signal)
+  expect(opened, JSON.stringify(opened)).toMatchObject({ ok: true })
+  expect(f.runtime.desktopReloadSelection()?.workspace).toEqual({
+    backend: 'codex', workspaceId: 'codex-workspace:project:actual', sessionId: 'codex:current',
+  })
+  f.connect.mockImplementation(async id => {
+    const remote = await f.makeRemote(id)
+    f.remotes.at(-1)!.carrier.responseFor = respond
+    return remote
+  })
+  f.remotes[0]!.carrier.drop()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(f.runtime.status()).toMatchObject({ connected: true, recoveryGeneration: 1,
+    workspaceSelection: { targetDeviceId: 'host-1', workspaceId: 'codex-workspace:project:actual', sessionId: 'codex:current' },
+  })
+  listed = false
+  f.remotes.at(-1)!.carrier.drop()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(f.runtime.status()).toMatchObject({ connected: true, recoveryGeneration: 2,
+    workspaceSelection: { targetDeviceId: 'host-1', workspaceId: 'codex-workspace:project:actual', sessionId: 'codex:current' },
   })
 })
 

@@ -597,6 +597,7 @@ export class CodexSessionHistoryCache {
 
   private readonly threads = new Map<string, CachedCodexThreadHistory>()
   private readonly promptReceipts = new Map<string, CodexPromptReceipt>()
+  private readonly reportedPermissions = new Map<string, CodexPermissionPreset>()
   private readonly pendingPages = new Map<string, SharedInFlightEntry<CodexNativeHistoryPage>>()
   private readonly invalidatedAt = new Map<string, number>()
   private epoch = 0
@@ -617,6 +618,15 @@ export class CodexSessionHistoryCache {
 
   snapshotPromptReceipts(): CodexPromptReceipt[] {
     return [...this.promptReceipts.values()]
+  }
+
+  reportedPermission(threadId: string): CodexPermissionPreset | undefined {
+    return this.reportedPermissions.get(threadId)
+  }
+
+  rememberReportedPermission(threadId: string, preset: CodexPermissionPreset | undefined): void {
+    if (preset === undefined) this.reportedPermissions.delete(threadId)
+    else touchLru(this.reportedPermissions, threadId, preset, MAX_INVALIDATION_KEYS)
   }
 
   static pageKey(
@@ -776,6 +786,7 @@ export class CodexSessionHistoryCache {
     this.invalidateThread(threadId)
     this.journals.delete(threadId)
     this.threads.delete(threadId)
+    this.reportedPermissions.delete(threadId)
     for (const [key, receipt] of this.promptReceipts) if (receipt.threadId === threadId) this.promptReceipts.delete(key)
   }
 

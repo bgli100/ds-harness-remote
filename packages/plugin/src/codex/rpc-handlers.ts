@@ -499,8 +499,9 @@ async function handleThreadResume(
     const snapshot = ctx.getPermissionSnapshot(threadId)
     const preset = snapshot.lastConfirmedPermissionPreset
     const status = allowedThread.thread.status
-    if (snapshot.permissionPreset !== null || !isRecord(status)) return { thread: allowedThread.thread }
-    if (!preset && (status.type === 'active' || (status.type === 'idle' && ctx.hasSubscriber(threadId)))
+    if (snapshot.permissionPreset !== null) return { thread: allowedThread.thread, permissionPreset: snapshot.permissionPreset }
+    if (!isRecord(status)) return { thread: allowedThread.thread }
+    if ((status.type === 'active' || (status.type === 'idle' && ctx.hasSubscriber(threadId)))
       && !ctx.threadLifecycle.isReleasing(threadId)) {
       // An explicit open can rejoin a loaded thread without applying overrides.
       const result = await ctx.callUpstream('thread/resume', { threadId, excludeTurns: true })

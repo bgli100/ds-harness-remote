@@ -244,7 +244,7 @@ export class ClientModeRuntime {
   private pendingWorkspaceSelection?: RemoteWorkspaceSelection
   private codexCommandLocale = 'en'
   private codexVirtual?: CodexVirtualHarness
-  private codexVirtualSelection?: { targetDeviceId: string; workspaceId: string }
+  private codexVirtualSelection?: { targetDeviceId: string; workspaceId: string; sessionId?: string }
   private readonly codexOpenedSessions = new Map<string, string>()
   private codexOpenGeneration = 0
   private cursorVirtual?: AcpVirtualHarness
@@ -271,7 +271,7 @@ export class ClientModeRuntime {
   private readonly reconnect: ClientReconnect
   private readonly featureProbePromises = new WeakMap<object, Promise<RemoteHostFeatures>>()
   private recoverable?: ConnectedRemote
-  private recoveringCodexSelection?: { targetDeviceId: string; workspaceId: string }
+  private recoveringCodexSelection?: { targetDeviceId: string; workspaceId: string; sessionId?: string }
   private recoveryGeneration = 0
   private clientAuthRequired = false
 
@@ -1014,11 +1014,11 @@ export class ClientModeRuntime {
   desktopReloadSelection(): DesktopReloadSelection | undefined {
     const target = this.gatewaySwitch.status().target
     if (target === undefined) return
-    const codex = this.codexVirtualSelection ?? this.recoveringCodexSelection
+    const codex = this.currentCodexSelection() ?? this.recoveringCodexSelection
     const acp = this.cursorVirtualSelection
     const workspace = codex === undefined ? acp : {
       backend: 'codex', workspaceId: codex.workspaceId,
-      sessionId: this.codexVirtual?.openedSessions.get(codex.workspaceId)
+      sessionId: codex.sessionId
         ?? this.codexOpenedSessions.get(JSON.stringify([target.deviceId, codex.workspaceId])),
     }
     return { serverUrl: this.config.serverUrl, targetDeviceId: target.deviceId, targetName: target.name,
@@ -1044,7 +1044,7 @@ export class ClientModeRuntime {
       if (workspace.sessionId !== undefined) {
         this.codexOpenedSessions.set(JSON.stringify([targetDeviceId, workspace.workspaceId]), workspace.sessionId)
       }
-      await this.openCodexWorkspace(targetDeviceId, workspace.workspaceId, signal)
+      await this.openCodexWorkspace(targetDeviceId, workspace.workspaceId, signal, workspace.sessionId)
     } else if (workspace !== undefined) {
       await this.openCursorWorkspace(targetDeviceId, workspace.workspaceId, signal, workspace.backend)
     } else {
@@ -1201,6 +1201,7 @@ export class ClientModeRuntime {
     targetDeviceId: string,
     workspaceId: string,
     signal?: AbortSignal,
+    restoreSessionId?: string,
   ): Promise<Record<string, unknown>> {
     const generation = ++this.codexOpenGeneration
     const remote = await this.ensureConnected(targetDeviceId, signal, () => this.codexOpenGeneration === generation)
@@ -1210,7 +1211,7 @@ export class ClientModeRuntime {
         throw new ClientModeError('CANCELLED', 'The CodeX workspace selection was superseded or disconnected.')
       }
     }
-    return this.mountCodexWorkspace(remote, workspaceId, assertCurrent, signal)
+    return this.mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, false, restoreSessionId)
   }
 
   private async mountCodexWorkspace(
@@ -1219,6 +1220,7 @@ export class ClientModeRuntime {
     assertCurrent: () => void,
     signal?: AbortSignal,
     recovering = false,
+    restoreSessionId?: string,
   ): Promise<Record<string, unknown>> {
     assertCurrent()
     await this.refreshRemoteFeatures(remote)
@@ -1236,22 +1238,24 @@ export class ClientModeRuntime {
       name: remote.target.name,
     }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), view.history, remote.features, view.order)
     try {
-      const workspace = await virtual.selectWorkspace(workspaceId, signal)
+      const workspace = await virtual.selectWorkspace(workspaceId, signal, restoreSessionId)
       assertCurrent()
       await this.closeCodexVirtual(false)
       assertCurrent()
       await this.closeCursorVirtual()
       assertCurrent()
-      const selectionKey = JSON.stringify([remote.target.deviceId, workspaceId])
-      const preferredSessionId = await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey))
+      const selectionKey = JSON.stringify([remote.target.deviceId, workspace.workspaceId])
+      const preferredSessionId = restoreSessionId ?? await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey))
       assertCurrent()
       virtual.setCommandLocale(this.codexCommandLocale)
       this.codexVirtual = virtual
-      this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId }
+      this.codexVirtualSelection = {
+        targetDeviceId: remote.target.deviceId, workspaceId: workspace.workspaceId, sessionId: preferredSessionId,
+      }
       this.selectVirtualTarget(virtual, remote)
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
-        workspaceId,
+        workspaceId: workspace.workspaceId,
         backend: 'codex',
         ...(preferredSessionId === undefined ? {} : { sessionId: preferredSessionId }),
       }
@@ -1654,6 +1658,13 @@ export class ClientModeRuntime {
     this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(selected), undefined, target)
   }
 
+  private currentCodexSelection() {
+    const selection = this.codexVirtualSelection
+    if (selection === undefined) return undefined
+    const opened = this.codexVirtual?.openedWorkspaceSelection
+    return { ...selection, sessionId: this.codexVirtual?.openedSessionId ?? selection.sessionId, ...opened }
+  }
+
   private async closeCodexVirtual(invalidatePending = true): Promise<void> {
     if (invalidatePending) this.codexOpenGeneration += 1
     const virtual = this.codexVirtual
@@ -1847,7 +1858,7 @@ export class ClientModeRuntime {
   private handleRemoteClose(remote: ConnectedRemote, error?: Error): void {
     if (this.connected !== remote) return
     const recover = this.recoverable === remote
-    const codexSelection = this.codexVirtualSelection
+    const codexSelection = this.currentCodexSelection()
     this.recoveringCodexSelection = recover ? codexSelection : undefined
     // A fresh carrier must reconcile any turns that advanced while detached.
     this.codexViews.get(remote.target.deviceId)?.history.clear()
@@ -1887,7 +1898,7 @@ export class ClientModeRuntime {
         }
         assertCurrent()
         if (codexSelection?.targetDeviceId === next.target.deviceId) {
-          await this.mountCodexWorkspace(next, codexSelection.workspaceId, assertCurrent, signal, true)
+          await this.mountCodexWorkspace(next, codexSelection.workspaceId, assertCurrent, signal, true, codexSelection.sessionId)
           assertCurrent()
         } else {
           this.selectRemoteTarget(next)

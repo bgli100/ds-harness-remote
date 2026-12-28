@@ -723,13 +723,14 @@ describe('CodexVirtualHarness', () => {
     } finally { await target.close() }
   })
 
-  it('refreshes an unknown permission after a live subscription opens', async () => {
+  it.each(['open', 'next turn'])('refreshes an unknown permission on %s', async when => {
     const client = fakeCodex()
     const request = client.request.getMockImplementation()!
+    let reported = when === 'open'
     client.request.mockImplementation(async (method, params, signal) => {
       if (method === 'thread/resume' && params?.restoreLastConfirmed === true) {
         expect(client.subscribe).toHaveBeenCalled()
-        return { thread: { id: 'thr_1' }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } }
+        return { thread: { id: 'thr_1' }, ...(reported ? { permissionPreset: 'danger-full-access' } : {}) }
       }
       const response = await request(method, params, signal)
       return method === 'dsh/sessionHistory' ? { ...response, permissionPreset: null } : response
@@ -745,6 +746,13 @@ describe('CodexVirtualHarness', () => {
       const source = await target.open('session/follow', { args: { request: { address: { kind: 'session', sessionId } } } }, signal)
       const stream = source[Symbol.asyncIterator]()
       expect((await stream.next()).value.type).toBe('snapshot')
+      if (when === 'next turn') {
+        await vi.waitFor(() => expect(client.request).toHaveBeenCalledWith('thread/resume', {
+          threadId: 'thr_1', restoreLastConfirmed: true,
+        }, expect.any(AbortSignal)))
+        reported = true
+        client.emit('thr_1', { method: 'turn/started', params: { turn: { id: 'turn_after_reconnect' } } })
+      }
       await vi.waitFor(async () => {
         expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({
           value: { items: [{ sessionId, projections: { values: { permissions: { currentValue: 'danger-full-access' } } } }] },
@@ -831,11 +839,39 @@ describe('CodexVirtualHarness', () => {
       } } })
       client.emit('thr_1', { method: 'thread/status/changed', params: { status: { type: 'notLoaded' } } })
       expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({
-        value: { items: [{ projections: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } }] },
+        value: { items: [{ projections: { values: { permissions: { currentValue: 'danger-full-access', lastConfirmedValue: 'danger-full-access' } } } }] },
       })
       await stream?.return?.()
       await target.close()
     }
+  })
+
+  it('keeps a confirmed permission as a display hint across carrier replacement', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    const cache = new CodexSessionHistoryCache()
+    let reported: string | null = 'danger-full-access'
+    client.request.mockImplementation(async (method, params, signal) => {
+      const response = await request(method, params, signal)
+      return method === 'dsh/sessionHistory' ? { ...response, permissionPreset: reported } : response
+    })
+    const host = { deviceId: 'host-1', name: 'Host' }
+    const first = new CodexVirtualHarness(client, host, 'legacy', undefined, cache)
+    const next = new CodexVirtualHarness(client, host, 'legacy', undefined, cache)
+    const signal = new AbortController().signal
+    const history = { args: { request: { sessionId: 'codex:thr_1' } } }
+    try {
+      await expect(first.dispatch('session/history', history, signal)).resolves.toMatchObject({
+        value: { projections: { values: { permissions: { currentValue: 'danger-full-access' } } } },
+      })
+      await first.close()
+      cache.clear()
+      reported = null
+      await expect(next.dispatch('session/history', history, signal)).resolves.toMatchObject({
+        value: { projections: { values: { permissions: { lastConfirmedValue: 'danger-full-access' } } } },
+      })
+      expect(client.request.mock.calls.some(([method]) => method === 'thread/resume')).toBe(false)
+    } finally { await first.close(); await next.close() }
   })
 
   it('shows a released thread’s last confirmed permission without sending it as an execution policy', async () => {

@@ -8,7 +8,7 @@ import {
   type VirtualHistoryTurnWindow,
 } from '../virtual-history-pagination.js'
 import { collectImageBlocks, promptDigest } from './codex-image-codec.js'
-import { codexPermissionPresetFromResponse } from './permissions.js'
+import { codexPermissionPresetFromRecovery, codexPermissionPresetFromResponse } from './permissions.js'
 import type { CodexModelDirectory, CodexModelSelection } from './virtual-catalog.js'
 import { CODEX_PROVIDER, modelSelectionProjection } from './virtual-catalog.js'
 import type { CodexImageAttachmentEntry, FollowState, PendingApproval, StreamedBlock } from './virtual-contract.js'
@@ -90,6 +90,7 @@ export interface CodexLiveProjectionContext {
   readonly usageState: (sessionId: string) => CodexUsageState | undefined
   readonly updateUsageState: (sessionId: string, state: CodexUsageState) => void
   readonly setPermissionSelection: (sessionId: string, preset: CodexPermissionPreset | undefined) => void
+  readonly releasePermission: (sessionId: string) => void
   readonly emitRemoteEvent: (event: string, args: unknown[]) => void
   readonly selectedModels: Map<string, CodexModelSelection>
   readonly refreshAndPublishWorkspaces: (force?: boolean) => Promise<void>
@@ -103,6 +104,7 @@ export interface CodexLiveProjectionContext {
 }
 
 export class CodexLiveProjection {
+  private readonly permissionRefreshes = new WeakSet<FollowState>()
   private readonly steers = new Map<string, { sessionId: string; turnId: string; digest: string; itemId?: string }>()
 
   constructor(private readonly context: CodexLiveProjectionContext) {}
@@ -174,7 +176,7 @@ export class CodexLiveProjection {
       const result = await this.context.client.request('thread/resume', { threadId, restoreLastConfirmed: true }, signal)
         .catch(() => undefined)
       signal.throwIfAborted()
-      const confirmed = codexPermissionPresetFromResponse(result)
+      const confirmed = codexPermissionPresetFromRecovery(result)
       if (confirmed && !this.context.closed) {
         this.context.invalidateThreadHistory?.(threadId)
         this.context.setPermissionSelection(sessionId, confirmed)
@@ -187,6 +189,7 @@ export class CodexLiveProjection {
     const follow: FollowState = {
       sessionId,
       threadId,
+      permissionRefreshPending: page.permissionPreset === null,
       sessionGeneration,
       queue,
       nextSeq: history.cursor + 1,
@@ -290,7 +293,7 @@ export class CodexLiveProjection {
       const stream = await this.context.client.subscribe(follow.threadId,
         frame => {
           lastFrameAt = Date.now()
-          if (!signal.aborted) this.acceptCodexFrame(follow, frame)
+          if (!signal.aborted) this.acceptCodexFrame(follow, frame, signal)
         },
         signal,
         () => {
@@ -320,17 +323,7 @@ export class CodexLiveProjection {
         return stream.close()
       }
       if (follow.activeTurnId !== undefined || follow.sessionGeneration === 'v3') void this.checkThreadActivity(follow, signal)
-      if (refreshPermissions && this.context.permissionSelection(follow.sessionId) === undefined) {
-        void this.context.client.request('thread/resume', { threadId: follow.threadId, restoreLastConfirmed: true }, signal)
-          .then(result => {
-            if (signal.aborted || this.context.closed || !this.context.follows.has(follow)
-              || this.context.permissionSelection(follow.sessionId) !== undefined) return
-            const confirmed = codexPermissionPresetFromResponse(result)
-            if (confirmed === undefined) return
-            this.context.invalidateThreadHistory?.(follow.threadId)
-            this.context.setPermissionSelection(follow.sessionId, confirmed)
-          }).catch(() => undefined)
-      }
+      if (refreshPermissions) void this.refreshLoadedPermission(follow, signal)
       if (follow.goalActive) this.context.emitRemoteEvent('api-session/status', [follow.sessionId, true])
       void this.context.refreshAndPublishWorkspaces().catch(() => undefined)
     } catch (error) {
@@ -364,7 +357,31 @@ export class CodexLiveProjection {
     return history
   }
 
-  acceptCodexFrame(follow: FollowState, frame: { method: string; params: unknown }): void {
+  private async refreshLoadedPermission(follow: FollowState, signal: AbortSignal): Promise<void> {
+    if (!follow.permissionRefreshPending || this.context.permissionSelection(follow.sessionId) !== undefined
+      || this.permissionRefreshes.has(follow)) return
+    const turnId = follow.activeTurnId
+    this.permissionRefreshes.add(follow)
+    try {
+      const result = await this.context.client.request('thread/resume', { threadId: follow.threadId, restoreLastConfirmed: true }, signal)
+      if (signal.aborted || this.context.closed || !this.context.follows.has(follow)
+        || this.context.permissionSelection(follow.sessionId) !== undefined) return
+      const confirmed = codexPermissionPresetFromRecovery(result)
+      if (confirmed === undefined) return
+      this.context.invalidateThreadHistory?.(follow.threadId)
+      this.context.setPermissionSelection(follow.sessionId, confirmed)
+    } catch {
+      // A report can become available when the next turn starts.
+    } finally {
+      this.permissionRefreshes.delete(follow)
+      if (!signal.aborted && this.context.follows.has(follow)
+        && follow.activeTurnId !== undefined && follow.activeTurnId !== turnId) {
+        void this.refreshLoadedPermission(follow, signal)
+      }
+    }
+  }
+
+  private acceptCodexFrame(follow: FollowState, frame: { method: string; params: unknown }, signal: AbortSignal): void {
     const params = record(frame.params)
     if (frame.method === 'thread/deleted' && params.threadId === follow.threadId) {
       this.context.forgetDeletedSession(follow.sessionId)
@@ -403,7 +420,8 @@ export class CodexLiveProjection {
     }
     this.context.invalidateThreadHistory?.(follow.threadId)
     if (frame.method === 'thread/closed' || (frame.method === 'thread/status/changed' && record(params.status).type === 'notLoaded')) {
-      this.context.setPermissionSelection(follow.sessionId, undefined)
+      follow.permissionRefreshPending = true
+      this.context.releasePermission(follow.sessionId)
       return
     }
     if (frame.method === 'dsh/goalStatus' && typeof params.goalActive === 'boolean') {
@@ -435,6 +453,7 @@ export class CodexLiveProjection {
       this.resetLiveTurn(follow)
       follow.turn += 1
       follow.activeTurnId = turnId
+      void this.refreshLoadedPermission(follow, signal)
       follow.requestId = this.context.pendingRequestIds.get(follow.sessionId)
       follow.stepOpen = true
       this.pushEvent(follow, 'turn/start', { turn: follow.turn })

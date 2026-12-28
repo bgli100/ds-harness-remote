@@ -11863,7 +11863,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             let recovered = statusHandled && status.connected === !0 && status.mode === "remote" && status.recoveryGeneration !== void 0 && status.recoveryGeneration !== recoveryGeneration;
             if (statusHandled && !recovered) return;
             let pending = statusHandled ? status.workspaceSelection : mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
-            statusHandled = !0, recoveryGeneration = status.recoveryGeneration, !(status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId) && (selection = pending, restoringSession = recovered, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
+            statusHandled = !0, recoveryGeneration = status.recoveryGeneration, !(status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId) && (recovered && pending.backend === "codex" && pending.sessionId === void 0 || (selection = pending, restoringSession = recovered, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile()));
           });
           return () => {
             disposed = !0, unsubscribeStatus(), unsubscribeWorkspaces?.(), unsubscribeSessions?.();

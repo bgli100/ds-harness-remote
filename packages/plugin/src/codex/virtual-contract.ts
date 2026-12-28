@@ -62,6 +62,7 @@ interface AssistantStreamAttempt {
 }
 
 export interface FollowState {
+  permissionRefreshPending?: boolean
   sessionId: string
   threadId: string
   sessionGeneration: 'legacy' | 'v3'

@@ -16,6 +16,11 @@ export function codexPermissionPresetFromResponse(value: unknown): CodexPermissi
   return undefined
 }
 
+export function codexPermissionPresetFromRecovery(value: unknown): CodexPermissionPreset | undefined {
+  const preset = record(value).permissionPreset
+  return preset === 'workspace-write' || preset === 'danger-full-access' ? preset : codexPermissionPresetFromResponse(value)
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>

@@ -196,6 +196,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         owner.usageStates.set(sessionId, state)
       },
       setPermissionSelection: (...args) => owner.setPermissionSelection(...args),
+      releasePermission: sessionId => owner.releasePermission(sessionId),
       emitRemoteEvent: (...args) => owner.events.emitRemoteEvent(...args),
       get selectedModels() { return owner.selectedModels },
       refreshAndPublishWorkspaces: (...args) => owner.refreshAndPublishWorkspaces(...args),
@@ -241,9 +242,11 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return (await this.refreshCatalog(signal)).workspaces
   }
 
-  async selectWorkspace(workspaceId: string, signal?: AbortSignal): Promise<CodexVirtualWorkspaceView> {
+  async selectWorkspace(workspaceId: string, signal?: AbortSignal, restoreSessionId?: string): Promise<CodexVirtualWorkspaceView> {
     const catalog = await this.refreshCatalog(signal)
-    const workspace = catalog.workspaces.find(item => item.workspaceId === workspaceId)
+    const workspace = (restoreSessionId === undefined ? undefined
+      : catalog.workspaces.find(item => item.sessionIds.includes(restoreSessionId)))
+      ?? catalog.workspaces.find(item => item.workspaceId === workspaceId)
     if (workspace === undefined) throw new SafeCodedError('WORKSPACE_NOT_FOUND', 'The selected CodeX workspace is no longer available.')
     this.selectedWorkspaceId = workspace.workspaceId
     this.cachedWorkspaceBaseline = nativeWorkspaceBaseline(catalog, this.selectedWorkspaceId)
@@ -256,6 +259,13 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   get openedSessionId(): string | undefined {
     return this.lastOpenedSessionId
+  }
+
+  get openedWorkspaceSelection(): { workspaceId: string; sessionId: string } | undefined {
+    const sessionId = this.lastOpenedSessionId
+    if (sessionId === undefined) return undefined
+    const workspace = this.catalog?.workspaces.find(item => item.sessionIds.includes(sessionId))
+    return workspace === undefined ? undefined : { workspaceId: workspace.workspaceId, sessionId }
   }
 
   get openedSessions(): ReadonlyMap<string, string> {
@@ -622,7 +632,12 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     else this.selectedPermissions.set(sessionId, preset)
     if (lastConfirmed === undefined) this.lastConfirmedPermissions.delete(sessionId)
     else this.lastConfirmedPermissions.set(sessionId, lastConfirmed)
+    this.historyCache.rememberReportedPermission(nativeThreadId(sessionId), preset ?? lastConfirmed)
     this.events.publishProjection(sessionId, 'permissions', this.permissionsProjection(sessionId), this.nextProjectionSeq())
+  }
+
+  private releasePermission(sessionId: string): void {
+    this.setPermissionSelection(sessionId, undefined, this.historyCache.reportedPermission(nativeThreadId(sessionId)))
   }
 
   private async switchPermission(sessionId: string, preset: CodexPermissionPreset, signal: AbortSignal) {
@@ -1492,7 +1507,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       const last = value.lastConfirmedPermissionPreset
       this.setPermissionSelection(`codex:${threadId}`,
         typeof preset === 'string' && isCodexPermissionPreset(preset) ? preset : undefined,
-        preset === null && typeof last === 'string' && isCodexPermissionPreset(last) ? last : undefined)
+        preset === null ? (typeof last === 'string' && isCodexPermissionPreset(last)
+          ? last : this.historyCache.reportedPermission(threadId)) : undefined)
     }
     this.cacheHistoryImages(value)
   }

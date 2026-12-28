@@ -791,7 +791,7 @@ describe('CodexRemoteDomain', () => {
       expect(resume).toHaveBeenCalledWith({ threadId, cwd: root, approvalPolicy: 'never', sandbox: 'danger-full-access', excludeTurns: true })
       loaded = true
       await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: 'danger-full-access' })
-      await peer.call(restore)
+      await expect(peer.call(restore)).resolves.toMatchObject({ permissionPreset: 'danger-full-access' })
       expect(resume).toHaveBeenCalledTimes(1)
     } finally { await domain.close() }
   })

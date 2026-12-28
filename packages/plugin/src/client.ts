@@ -583,6 +583,8 @@ window.__ModuleLoader__.load({
           recoveryGeneration = status.recoveryGeneration
           if (status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
+          // Carrier recovery without an existing Thread must not create a draft.
+          if (recovered && pending.backend === 'codex' && pending.sessionId === undefined) return
           selection = pending
           restoringSession = recovered
           unsubscribeWorkspaces?.()

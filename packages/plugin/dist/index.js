@@ -84918,6 +84918,7 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   }
   threads = /* @__PURE__ */ new Map();
   promptReceipts = /* @__PURE__ */ new Map();
+  reportedPermissions = /* @__PURE__ */ new Map();
   pendingPages = /* @__PURE__ */ new Map();
   invalidatedAt = /* @__PURE__ */ new Map();
   epoch = 0;
@@ -84934,6 +84935,13 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   }
   snapshotPromptReceipts() {
     return [...this.promptReceipts.values()];
+  }
+  reportedPermission(threadId) {
+    return this.reportedPermissions.get(threadId);
+  }
+  rememberReportedPermission(threadId, preset) {
+    if (preset === void 0) this.reportedPermissions.delete(threadId);
+    else touchLru(this.reportedPermissions, threadId, preset, MAX_INVALIDATION_KEYS);
   }
   static pageKey(generation, page) {
     return JSON.stringify([
@@ -85054,6 +85062,7 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
     this.invalidateThread(threadId);
     this.journals.delete(threadId);
     this.threads.delete(threadId);
+    this.reportedPermissions.delete(threadId);
     for (const [key, receipt] of this.promptReceipts) if (receipt.threadId === threadId) this.promptReceipts.delete(key);
   }
   clear() {
@@ -93257,6 +93266,10 @@ function codexPermissionPresetFromResponse(value) {
   }
   return void 0;
 }
+function codexPermissionPresetFromRecovery(value) {
+  const preset = record8(value).permissionPreset;
+  return preset === "workspace-write" || preset === "danger-full-access" ? preset : codexPermissionPresetFromResponse(value);
+}
 function record8(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
@@ -94478,6 +94491,7 @@ var CodexLiveProjection = class {
   constructor(context) {
     this.context = context;
   }
+  permissionRefreshes = /* @__PURE__ */ new WeakSet();
   steers = /* @__PURE__ */ new Map();
   async steer(sessionId, turnId, input4, requestId2, signal) {
     const request3 = { sessionId, turnId, digest: promptDigest(input4) };
@@ -94538,7 +94552,7 @@ var CodexLiveProjection = class {
     if (page.permissionPreset === null && typeof hint === "string" && isCodexPermissionPreset(hint) && !page.activeTurnId && !page.goalActive && this.context.permissionSelection(sessionId) === void 0) {
       const result = await this.context.client.request("thread/resume", { threadId, restoreLastConfirmed: true }, signal).catch(() => void 0);
       signal.throwIfAborted();
-      const confirmed = codexPermissionPresetFromResponse(result);
+      const confirmed = codexPermissionPresetFromRecovery(result);
       if (confirmed && !this.context.closed) {
         this.context.invalidateThreadHistory?.(threadId);
         this.context.setPermissionSelection(sessionId, confirmed);
@@ -94551,6 +94565,7 @@ var CodexLiveProjection = class {
     const follow = {
       sessionId,
       threadId,
+      permissionRefreshPending: page.permissionPreset === null,
       sessionGeneration,
       queue,
       nextSeq: history2.cursor + 1,
@@ -94651,7 +94666,7 @@ var CodexLiveProjection = class {
         follow.threadId,
         (frame) => {
           lastFrameAt = Date.now();
-          if (!signal.aborted) this.acceptCodexFrame(follow, frame);
+          if (!signal.aborted) this.acceptCodexFrame(follow, frame, signal);
         },
         signal,
         () => {
@@ -94682,15 +94697,7 @@ var CodexLiveProjection = class {
         return stream.close();
       };
       if (follow.activeTurnId !== void 0 || follow.sessionGeneration === "v3") void this.checkThreadActivity(follow, signal);
-      if (refreshPermissions && this.context.permissionSelection(follow.sessionId) === void 0) {
-        void this.context.client.request("thread/resume", { threadId: follow.threadId, restoreLastConfirmed: true }, signal).then((result) => {
-          if (signal.aborted || this.context.closed || !this.context.follows.has(follow) || this.context.permissionSelection(follow.sessionId) !== void 0) return;
-          const confirmed = codexPermissionPresetFromResponse(result);
-          if (confirmed === void 0) return;
-          this.context.invalidateThreadHistory?.(follow.threadId);
-          this.context.setPermissionSelection(follow.sessionId, confirmed);
-        }).catch(() => void 0);
-      }
+      if (refreshPermissions) void this.refreshLoadedPermission(follow, signal);
       if (follow.goalActive) this.context.emitRemoteEvent("api-session/status", [follow.sessionId, true]);
       void this.context.refreshAndPublishWorkspaces().catch(() => void 0);
     } catch (error62) {
@@ -94715,7 +94722,26 @@ var CodexLiveProjection = class {
     }
     return history2;
   }
-  acceptCodexFrame(follow, frame) {
+  async refreshLoadedPermission(follow, signal) {
+    if (!follow.permissionRefreshPending || this.context.permissionSelection(follow.sessionId) !== void 0 || this.permissionRefreshes.has(follow)) return;
+    const turnId = follow.activeTurnId;
+    this.permissionRefreshes.add(follow);
+    try {
+      const result = await this.context.client.request("thread/resume", { threadId: follow.threadId, restoreLastConfirmed: true }, signal);
+      if (signal.aborted || this.context.closed || !this.context.follows.has(follow) || this.context.permissionSelection(follow.sessionId) !== void 0) return;
+      const confirmed = codexPermissionPresetFromRecovery(result);
+      if (confirmed === void 0) return;
+      this.context.invalidateThreadHistory?.(follow.threadId);
+      this.context.setPermissionSelection(follow.sessionId, confirmed);
+    } catch {
+    } finally {
+      this.permissionRefreshes.delete(follow);
+      if (!signal.aborted && this.context.follows.has(follow) && follow.activeTurnId !== void 0 && follow.activeTurnId !== turnId) {
+        void this.refreshLoadedPermission(follow, signal);
+      }
+    }
+  }
+  acceptCodexFrame(follow, frame, signal) {
     const params = record5(frame.params);
     if (frame.method === "thread/deleted" && params.threadId === follow.threadId) {
       this.context.forgetDeletedSession(follow.sessionId);
@@ -94748,7 +94774,8 @@ var CodexLiveProjection = class {
     }
     this.context.invalidateThreadHistory?.(follow.threadId);
     if (frame.method === "thread/closed" || frame.method === "thread/status/changed" && record5(params.status).type === "notLoaded") {
-      this.context.setPermissionSelection(follow.sessionId, void 0);
+      follow.permissionRefreshPending = true;
+      this.context.releasePermission(follow.sessionId);
       return;
     }
     if (frame.method === "dsh/goalStatus" && typeof params.goalActive === "boolean") {
@@ -94780,6 +94807,7 @@ var CodexLiveProjection = class {
       this.resetLiveTurn(follow);
       follow.turn += 1;
       follow.activeTurnId = turnId;
+      void this.refreshLoadedPermission(follow, signal);
       follow.requestId = this.context.pendingRequestIds.get(follow.sessionId);
       follow.stepOpen = true;
       this.pushEvent(follow, "turn/start", { turn: follow.turn });
@@ -95294,6 +95322,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
         owner.usageStates.set(sessionId, state2);
       },
       setPermissionSelection: (...args) => owner.setPermissionSelection(...args),
+      releasePermission: (sessionId) => owner.releasePermission(sessionId),
       emitRemoteEvent: (...args) => owner.events.emitRemoteEvent(...args),
       get selectedModels() {
         return owner.selectedModels;
@@ -95399,9 +95428,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async workspaces(signal) {
     return (await this.refreshCatalog(signal)).workspaces;
   }
-  async selectWorkspace(workspaceId, signal) {
+  async selectWorkspace(workspaceId, signal, restoreSessionId) {
     const catalog = await this.refreshCatalog(signal);
-    const workspace2 = catalog.workspaces.find((item) => item.workspaceId === workspaceId);
+    const workspace2 = (restoreSessionId === void 0 ? void 0 : catalog.workspaces.find((item) => item.sessionIds.includes(restoreSessionId))) ?? catalog.workspaces.find((item) => item.workspaceId === workspaceId);
     if (workspace2 === void 0) throw new SafeCodedError("WORKSPACE_NOT_FOUND", "The selected CodeX workspace is no longer available.");
     this.selectedWorkspaceId = workspace2.workspaceId;
     this.cachedWorkspaceBaseline = nativeWorkspaceBaseline(catalog, this.selectedWorkspaceId);
@@ -95412,6 +95441,12 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   get openedSessionId() {
     return this.lastOpenedSessionId;
+  }
+  get openedWorkspaceSelection() {
+    const sessionId = this.lastOpenedSessionId;
+    if (sessionId === void 0) return void 0;
+    const workspace2 = this.catalog?.workspaces.find((item) => item.sessionIds.includes(sessionId));
+    return workspace2 === void 0 ? void 0 : { workspaceId: workspace2.workspaceId, sessionId };
   }
   get openedSessions() {
     return new Map(this.openedWorkspaceSessions);
@@ -95751,7 +95786,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     else this.selectedPermissions.set(sessionId, preset);
     if (lastConfirmed === void 0) this.lastConfirmedPermissions.delete(sessionId);
     else this.lastConfirmedPermissions.set(sessionId, lastConfirmed);
+    this.historyCache.rememberReportedPermission(nativeThreadId(sessionId), preset ?? lastConfirmed);
     this.events.publishProjection(sessionId, "permissions", this.permissionsProjection(sessionId), this.nextProjectionSeq());
+  }
+  releasePermission(sessionId) {
+    this.setPermissionSelection(sessionId, void 0, this.historyCache.reportedPermission(nativeThreadId(sessionId)));
   }
   async switchPermission(sessionId, preset, signal) {
     const threadId = nativeThreadId(sessionId);
@@ -96543,7 +96582,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       this.setPermissionSelection(
         `codex:${threadId}`,
         typeof preset === "string" && isCodexPermissionPreset(preset) ? preset : void 0,
-        preset === null && typeof last === "string" && isCodexPermissionPreset(last) ? last : void 0
+        preset === null ? typeof last === "string" && isCodexPermissionPreset(last) ? last : this.historyCache.reportedPermission(threadId) : void 0
       );
     }
     this.cacheHistoryImages(value);
@@ -109961,12 +110000,12 @@ var ClientModeRuntime = class {
   desktopReloadSelection() {
     const target3 = this.gatewaySwitch.status().target;
     if (target3 === void 0) return;
-    const codex = this.codexVirtualSelection ?? this.recoveringCodexSelection;
+    const codex = this.currentCodexSelection() ?? this.recoveringCodexSelection;
     const acp = this.cursorVirtualSelection;
     const workspace2 = codex === void 0 ? acp : {
       backend: "codex",
       workspaceId: codex.workspaceId,
-      sessionId: this.codexVirtual?.openedSessions.get(codex.workspaceId) ?? this.codexOpenedSessions.get(JSON.stringify([target3.deviceId, codex.workspaceId]))
+      sessionId: codex.sessionId ?? this.codexOpenedSessions.get(JSON.stringify([target3.deviceId, codex.workspaceId]))
     };
     return {
       serverUrl: this.config.serverUrl,
@@ -109993,7 +110032,7 @@ var ClientModeRuntime = class {
       if (workspace2.sessionId !== void 0) {
         this.codexOpenedSessions.set(JSON.stringify([targetDeviceId, workspace2.workspaceId]), workspace2.sessionId);
       }
-      await this.openCodexWorkspace(targetDeviceId, workspace2.workspaceId, signal);
+      await this.openCodexWorkspace(targetDeviceId, workspace2.workspaceId, signal, workspace2.sessionId);
     } else if (workspace2 !== void 0) {
       await this.openCursorWorkspace(targetDeviceId, workspace2.workspaceId, signal, workspace2.backend);
     } else {
@@ -110126,7 +110165,7 @@ var ClientModeRuntime = class {
     this.codexViews.get(targetDeviceId)?.order.apply(workspaces);
     return workspaces;
   }
-  async openCodexWorkspace(targetDeviceId, workspaceId, signal) {
+  async openCodexWorkspace(targetDeviceId, workspaceId, signal, restoreSessionId) {
     const generation = ++this.codexOpenGeneration;
     const remote = await this.ensureConnected(targetDeviceId, signal, () => this.codexOpenGeneration === generation);
     const assertCurrent = () => {
@@ -110135,9 +110174,9 @@ var ClientModeRuntime = class {
         throw new ClientModeError("CANCELLED", "The CodeX workspace selection was superseded or disconnected.");
       }
     };
-    return this.mountCodexWorkspace(remote, workspaceId, assertCurrent, signal);
+    return this.mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, false, restoreSessionId);
   }
-  async mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, recovering = false) {
+  async mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, recovering = false, restoreSessionId) {
     assertCurrent();
     await this.refreshRemoteFeatures(remote);
     assertCurrent();
@@ -110154,22 +110193,26 @@ var ClientModeRuntime = class {
       name: remote.target.name
     }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), view.history, remote.features, view.order);
     try {
-      const workspace2 = await virtual.selectWorkspace(workspaceId, signal);
+      const workspace2 = await virtual.selectWorkspace(workspaceId, signal, restoreSessionId);
       assertCurrent();
       await this.closeCodexVirtual(false);
       assertCurrent();
       await this.closeCursorVirtual();
       assertCurrent();
-      const selectionKey = JSON.stringify([remote.target.deviceId, workspaceId]);
-      const preferredSessionId = await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey));
+      const selectionKey = JSON.stringify([remote.target.deviceId, workspace2.workspaceId]);
+      const preferredSessionId = restoreSessionId ?? await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey));
       assertCurrent();
       virtual.setCommandLocale(this.codexCommandLocale);
       this.codexVirtual = virtual;
-      this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId };
+      this.codexVirtualSelection = {
+        targetDeviceId: remote.target.deviceId,
+        workspaceId: workspace2.workspaceId,
+        sessionId: preferredSessionId
+      };
       this.selectVirtualTarget(virtual, remote);
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
-        workspaceId,
+        workspaceId: workspace2.workspaceId,
         backend: "codex",
         ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
       };
@@ -110533,6 +110576,12 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     });
     this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(selected), void 0, target3);
   }
+  currentCodexSelection() {
+    const selection = this.codexVirtualSelection;
+    if (selection === void 0) return void 0;
+    const opened = this.codexVirtual?.openedWorkspaceSelection;
+    return { ...selection, sessionId: this.codexVirtual?.openedSessionId ?? selection.sessionId, ...opened };
+  }
   async closeCodexVirtual(invalidatePending = true) {
     if (invalidatePending) this.codexOpenGeneration += 1;
     const virtual = this.codexVirtual;
@@ -110707,7 +110756,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   handleRemoteClose(remote, error62) {
     if (this.connected !== remote) return;
     const recover = this.recoverable === remote;
-    const codexSelection = this.codexVirtualSelection;
+    const codexSelection = this.currentCodexSelection();
     this.recoveringCodexSelection = recover ? codexSelection : void 0;
     this.codexViews.get(remote.target.deviceId)?.history.clear();
     this.recoverable = void 0;
@@ -110746,7 +110795,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         };
         assertCurrent();
         if (codexSelection?.targetDeviceId === next.target.deviceId) {
-          await this.mountCodexWorkspace(next, codexSelection.workspaceId, assertCurrent, signal, true);
+          await this.mountCodexWorkspace(next, codexSelection.workspaceId, assertCurrent, signal, true, codexSelection.sessionId);
           assertCurrent();
         } else {
           this.selectRemoteTarget(next);
@@ -121497,8 +121546,9 @@ async function handleThreadResume(ctx, connectionId, params, assertCurrent, diag
     const snapshot2 = ctx.getPermissionSnapshot(threadId);
     const preset = snapshot2.lastConfirmedPermissionPreset;
     const status2 = allowedThread.thread.status;
-    if (snapshot2.permissionPreset !== null || !isRecord16(status2)) return { thread: allowedThread.thread };
-    if (!preset && (status2.type === "active" || status2.type === "idle" && ctx.hasSubscriber(threadId)) && !ctx.threadLifecycle.isReleasing(threadId)) {
+    if (snapshot2.permissionPreset !== null) return { thread: allowedThread.thread, permissionPreset: snapshot2.permissionPreset };
+    if (!isRecord16(status2)) return { thread: allowedThread.thread };
+    if ((status2.type === "active" || status2.type === "idle" && ctx.hasSubscriber(threadId)) && !ctx.threadLifecycle.isReleasing(threadId)) {
       const result3 = await ctx.callUpstream("thread/resume", { threadId, excludeTurns: true });
       assertCurrent();
       if (extractThread(result3)?.id !== threadId) throw new RpcError("CODEX_INVALID_RESPONSE", "Unexpected resumed thread.");
