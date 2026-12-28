@@ -24,6 +24,8 @@ Host 从已安装的 `@deepseek-ai/dsh` 元包读取 Harness 版本。bundle 或
 
 ## Harness carrier 与附件
 
+桌面客户端兼容 0.4.0 RC1 的工作区 Environment 格式。连接旧 Host 或打开虚拟工作区时，插件会补齐内存中的工作区环境和订阅首帧。
+
 Host、随包 Remote Client 和 Android 只使用官方 Typert carrier。缺少 capability discovery 或仅提供早期 ApiProxy 的 Host 会被拒绝；不恢复 `sessions.*`、`session.send`、`permissions.respond` 或 `sync.from` 自定义业务协议。
 
 - Harness 0.3.0-rc.4 的限时提问支持倒计时。手机端选择选项或聚焦输入框时会请求取消本次倒计时，Host 确认后生效。Computer Use 可查询本会话应用、图标和动画、预览能力。应用访问和系统输入需要在 Host 上授权。

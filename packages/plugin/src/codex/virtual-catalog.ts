@@ -1,3 +1,4 @@
+import { virtualWorkspaceEnvironment } from '../virtual-harness-core.js'
 import type { DisplaySession } from '@ds-harness-remote/client-core'
 import { deriveCodexCwdWorkspaces, projectCodexThread } from '@ds-harness-remote/client-core'
 import { codexThreadPages } from './thread-pages.js'
@@ -284,8 +285,13 @@ export function nativeVisibleWorkspaces(catalog: CatalogState, selectedWorkspace
 }
 
 export function nativeWorkspaceBaseline(catalog: CatalogState, selectedWorkspaceId?: string) {
+  const workspaces = nativeVisibleWorkspaces(catalog, selectedWorkspaceId)
+  const environments = workspaces.map(virtualWorkspaceEnvironment)
   return {
-    items: nativeVisibleWorkspaces(catalog, selectedWorkspaceId).map(nativeWorkspace),
+    items: workspaces.map((workspace, index) => ({
+      ...nativeWorkspace(workspace), defaultEnvironmentId: environments[index]!.environmentId,
+    })),
+    environments,
     archivedSessionIds: catalog.sessions.filter(item => item.archived).map(item => item.id),
     pinnedSessionIds: [],
   }

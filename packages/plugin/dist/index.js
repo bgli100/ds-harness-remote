@@ -84591,6 +84591,14 @@ function isPlainRecord(value) {
 }
 
 // packages/plugin/src/virtual-harness-core.ts
+function virtualWorkspaceEnvironment(workspace2) {
+  return {
+    environmentId: `${workspace2.workspaceId}:environment`,
+    resources: [{ kind: "dir", path: workspace2.path }],
+    createdAt: workspace2.createdAt,
+    updatedAt: workspace2.updatedAt
+  };
+}
 function isRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -91072,8 +91080,14 @@ function nativeVisibleWorkspaces(catalog, selectedWorkspaceId) {
   return catalog.workspaces.filter((workspace2) => workspace2.sessionIds.length > 0 || workspace2.workspaceId === selectedWorkspaceId);
 }
 function nativeWorkspaceBaseline(catalog, selectedWorkspaceId) {
+  const workspaces = nativeVisibleWorkspaces(catalog, selectedWorkspaceId);
+  const environments = workspaces.map(virtualWorkspaceEnvironment);
   return {
-    items: nativeVisibleWorkspaces(catalog, selectedWorkspaceId).map(nativeWorkspace2),
+    items: workspaces.map((workspace2, index) => ({
+      ...nativeWorkspace2(workspace2),
+      defaultEnvironmentId: environments[index].environmentId
+    })),
+    environments,
     archivedSessionIds: catalog.sessions.filter((item) => item.archived).map((item) => item.id),
     pinnedSessionIds: []
   };
@@ -95407,6 +95421,85 @@ function normalizeThemeNamespace(namespace) {
   return missing.length === 0 ? namespace : {
     ...namespace,
     value: { ...section, ...Object.fromEntries(missing) }
+  };
+}
+
+// packages/plugin/src/workspace-carrier-compat.ts
+var legacyWorkspace = external_exports.object({
+  workspaceId: external_exports.string().min(1),
+  path: external_exports.string().min(1),
+  title: external_exports.string(),
+  sessionIds: external_exports.array(external_exports.string()),
+  createdAt: external_exports.string(),
+  updatedAt: external_exports.string()
+}).passthrough();
+function projectWorkspace2(value) {
+  if (!isRecord6(value) || Object.hasOwn(value, "defaultEnvironmentId")) return void 0;
+  const workspace2 = legacyWorkspace.parse(value);
+  const environment = virtualWorkspaceEnvironment(workspace2);
+  return { workspace: { ...workspace2, defaultEnvironmentId: environment.environmentId }, environment };
+}
+function workspaceResult(endpoint, value) {
+  if (!endpoint.startsWith("workspace/") || !isRecord6(value)) return value;
+  if (endpoint === "workspace/list") return workspaceBaseline(value);
+  if (!Object.hasOwn(value, "workspace")) return value;
+  const projected = projectWorkspace2(value.workspace);
+  return projected ? { ...value, workspace: projected.workspace } : value;
+}
+function workspaceBaseline(value) {
+  if (Object.hasOwn(value, "environments") || !Array.isArray(value.items)) return value;
+  const projected = value.items.map(projectWorkspace2);
+  if (projected.some((item) => item === void 0)) return value;
+  return {
+    ...value,
+    items: projected.map((item) => item.workspace),
+    environments: projected.map((item) => item.environment)
+  };
+}
+async function* workspaceFrames(source) {
+  const projectedIds = /* @__PURE__ */ new Set();
+  for await (const frame of source) {
+    if (!isRecord6(frame)) {
+      yield frame;
+      continue;
+    }
+    if ((frame.type === "baseline" || frame.type === "replace") && isRecord6(frame.value)) {
+      const value = workspaceBaseline(frame.value);
+      projectedIds.clear();
+      if (value !== frame.value && Array.isArray(value.items)) {
+        for (const item of value.items) projectedIds.add(item.workspaceId);
+      }
+      yield { ...frame, value };
+      continue;
+    }
+    if (frame.type === "upsert") {
+      const projected = projectWorkspace2(frame.workspace);
+      if (projected) {
+        projectedIds.add(projected.workspace.workspaceId);
+        yield { type: "environment", environment: projected.environment };
+        yield { ...frame, workspace: projected.workspace };
+        continue;
+      }
+    }
+    yield frame;
+    if (frame.type === "remove" && typeof frame.workspaceId === "string" && projectedIds.delete(frame.workspaceId)) {
+      yield { type: "environmentRemoved", environmentId: `${frame.workspaceId}:environment` };
+    }
+  }
+}
+function withWorkspaceEnvironments(target3) {
+  return {
+    async invoke(request2) {
+      return workspaceResult(`${request2.namespace}/${request2.method}`, await target3.invoke(request2));
+    },
+    async dispatch(endpoint, payload, signal) {
+      const result = await target3.dispatch(endpoint, payload, signal);
+      return result.ok && endpoint.startsWith("workspace/") ? { ...result, value: workspaceResult(endpoint, result.value) } : result;
+    },
+    async open(endpoint, payload, signal) {
+      const source = await target3.open(endpoint, payload, signal);
+      return endpoint === "workspace/follow" ? workspaceFrames(source) : source;
+    }
   };
 }
 
@@ -105688,7 +105781,13 @@ var ClientModeRuntime = class {
     });
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
-      devices: (...args) => owner.devices(...args),
+      devices: () => owner.devices().catch((error62) => {
+        if (!owner.closed) owner.logger.warn("Remote Host discovery failed", {
+          code: safeErrorCode(error62),
+          ...error62 instanceof ServerApiError ? { status: error62.status, phase: error62.phase, reason: error62.reason } : {}
+        });
+        throw error62;
+      }),
       get server() {
         return owner.server;
       },
@@ -106874,7 +106973,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       ),
       open: (endpoint, payload, signal) => gateway.open(endpoint, payload, signal)
     };
-    this.gatewaySwitch.selectRemote(selected, void 0, target3);
+    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(selected), void 0, target3);
     this.recoverable = remote;
   }
   remoteTypertGateway(remote) {
@@ -106947,7 +107046,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   selectCodexTarget(virtual, remote) {
     this.recoverable = remote;
     const target3 = { deviceId: remote.target.deviceId, name: remote.target.name };
-    this.gatewaySwitch.selectRemote(virtual, void 0, target3);
+    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(virtual), void 0, target3);
   }
   async closeCodexVirtual(invalidatePending = true) {
     if (invalidatePending) this.codexOpenGeneration += 1;
@@ -106987,7 +107086,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
   selectCursorTarget(virtual, remote) {
     this.recoverable = void 0;
     const target3 = { deviceId: remote.target.deviceId, name: remote.target.name };
-    this.gatewaySwitch.selectRemote(virtual, void 0, target3);
+    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(virtual), void 0, target3);
   }
   assertRemoteCompatible(remote) {
     const localRemoteGateway = this.gatewaySwitch.supportsCarrier();

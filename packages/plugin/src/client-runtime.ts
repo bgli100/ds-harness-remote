@@ -52,6 +52,7 @@ import { uuidV7 } from './ids.js'
 import type { SafeLogger } from './logging.js'
 import { LoopbackPreview } from './loopback-preview.js'
 import { RemoteTypertGateway } from './remote-typert-gateway.js'
+import { withWorkspaceEnvironments } from './workspace-carrier-compat.js'
 import {
   AcpSessionHistoryCache,
   type CodexPromptReceipt,
@@ -61,7 +62,7 @@ import {
 import { safeErrorCode } from './safe-error.js'
 import { RemoteSessionTools, type SessionToolOperation } from './remote-session-tools.js'
 import type { AccountVerification, OAuthProvider } from './server-api.js'
-import { ClientServerApi } from './server-api.js'
+import { ClientServerApi, ServerApiError } from './server-api.js'
 import type { TypertGatewayLike } from './typert-gateway-contract.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import type { WeriftFactoryOptions } from './werift-rtc.js'
@@ -513,7 +514,13 @@ export class ClientModeRuntime {
     })
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
-      devices: (...args) => owner.devices(...args),
+      devices: () => owner.devices().catch(error => {
+        if (!owner.closed) owner.logger.warn('Remote Host discovery failed', {
+          code: safeErrorCode(error),
+          ...(error instanceof ServerApiError ? { status: error.status, phase: error.phase, reason: error.reason } : {}),
+        })
+        throw error
+      }),
       get server() { return owner.server },
       authorizeClientWithAccount: (...args) => owner.authorizeClientWithAccount(...args),
       startClientOAuthQrLogin: (...args) => owner.startClientOAuthQrLogin(...args),
@@ -1475,7 +1482,7 @@ export class ClientModeRuntime {
         endpoint === 'session/prompt' ? await uploadLocalMentions(payload, gateway, signal) : payload, signal),
       open: (endpoint: string, payload: unknown, signal: AbortSignal) => gateway.open(endpoint, payload, signal),
     }
-    this.gatewaySwitch.selectRemote(selected, undefined, target)
+    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(selected), undefined, target)
     this.recoverable = remote
   }
 
@@ -1554,7 +1561,7 @@ export class ClientModeRuntime {
   private selectCodexTarget(virtual: CodexVirtualHarness, remote: ConnectedRemote): void {
     this.recoverable = remote
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
-    this.gatewaySwitch.selectRemote(virtual, undefined, target)
+    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(virtual), undefined, target)
   }
 
   private async closeCodexVirtual(invalidatePending = true): Promise<void> {
@@ -1599,7 +1606,7 @@ export class ClientModeRuntime {
   private selectCursorTarget(virtual: AcpVirtualHarness, remote: ConnectedRemote): void {
     this.recoverable = undefined
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
-    this.gatewaySwitch.selectRemote(virtual, undefined, target)
+    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(virtual), undefined, target)
   }
 
   private assertRemoteCompatible(remote: ConnectedRemote): void {

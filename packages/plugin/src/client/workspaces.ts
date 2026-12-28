@@ -115,6 +115,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const [status, setStatus] = React.useState<RemoteStatus | undefined>(undefined)
     const [devices, setDevices] = React.useState<RemoteDevice[]>([])
     const [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(false)
+    const [discoveryPending, setDiscoveryPending] = React.useState(false)
     const [selectedHost, setSelectedHost] = React.useState<RemoteDevice | undefined>(undefined)
     // The Host being connected right now: its row stays visible as a collapsed
     // summary so the progress panel below it is on screen without scrolling.
@@ -703,6 +704,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     }
 
     const refreshRemote = async (): Promise<void> => {
+      setDiscoveryPending(false)
       setBusy(true)
       setRefreshingHosts(true)
       setNotice(undefined)
@@ -711,6 +713,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         const nextStatus = await props.control<RemoteStatus>('status')
         setStatus(nextStatus)
         if (nextStatus.controlUnavailable) {
+          setDiscoveryPending(true)
           setNeedsAuthorization(undefined)
           setError(t('remoteControlUnavailable'))
           return
@@ -765,6 +768,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           return
         }
         if (!nextStatus.available) {
+          setDiscoveryPending(true)
           setDevices([])
           setNeedsAuthorization(false)
           setSelectedHost(undefined)
@@ -953,6 +957,15 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
 
     React.useEffect(() => props.subscribeOpen(() => { void show() }), [props.subscribeOpen, show])
 
+    const recoverDiscovery = open && !busy && selectedHost === undefined && status?.available === true
+      && status.controlUnavailable !== true && status.startupError === undefined && status.host?.pairingHostOnly !== true
+      && (discoveryPending || discoveryUnavailable)
+    React.useEffect(() => {
+      if (!recoverDiscovery) return
+      const timer = window.setTimeout(() => { void refreshRemote() }, 5_000)
+      return () => window.clearTimeout(timer)
+    }, [recoverDiscovery, props.control])
+
     React.useEffect(() => {
       // The pushed status drives the sidebar entry (update badge, remote mode)
       // and the open modal alike; the subscription replays the latest status
@@ -977,9 +990,6 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           setDevices([])
           setSelectedHost(undefined)
           setConnectingHost(undefined)
-        }
-        if (next.host?.online) {
-          setDiscoveryUnavailable(false)
         }
       })
     }, [props.statusFeed, props.control, props.sidebarEntry])
@@ -1416,8 +1426,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
 
     // While a Host is connecting only that row stays listed, so the progress
     // panel below the list is visible without scrolling past every device.
-    const serverUnavailable = discoveryUnavailable || (status?.host?.online === false
-      && status.host.reconnecting && (status.host.lastActiveAt !== undefined || status.host.error === 'CONNECTION_FAILED'))
+    // The local machine's Host registration and outbound device discovery are independent.
+    const serverUnavailable = discoveryUnavailable
     const listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === undefined ? devices : [connectingHost]
     const selectedHostStatus = selectedHost === undefined
       ? undefined
@@ -1745,7 +1755,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                       ? React.createElement('div', { className: 'dshRemoteHostEmpty', role: 'status' },
                         React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true }),
                         t('checkingConnection'))
-                      : React.createElement('p', null, t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : 'noRemoteHosts'))
+                      : React.createElement('p', null, t(status?.host?.pairingHostOnly
+                        ? 'pairingHostOnlyDetail'
+                        : discoveryUnavailable ? 'serverUnavailableError' : 'noRemoteHosts'))
                     : listedHosts.map(device => React.createElement('button', {
                       type: 'button',
                       key: device.deviceId,
