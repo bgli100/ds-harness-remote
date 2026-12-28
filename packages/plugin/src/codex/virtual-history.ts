@@ -60,6 +60,27 @@ export interface CodexNativeHistoryPage extends CodexPermissionSnapshot {
   activeTurnId?: string
 }
 
+// Keep cached Host pages in their original coordinates. The desktop journal
+// checks both the snapshot tail and adjacency across older page boundaries.
+export function shiftHistoryPage(page: CodexNativeHistoryPage, offset: number): CodexNativeHistoryPage {
+  if (offset === 0) return page
+  return {
+    ...page,
+    cursor: page.cursor + offset,
+    records: page.records.map(entry => {
+      const event = { ...entry.event, seq: entry.event.seq + offset }
+      if (event.sourceEventSeqs) event.sourceEventSeqs = event.sourceEventSeqs.map(seq => seq + offset)
+      const op = event.surfaceOp
+      if (op && op !== 'append') {
+        event.surfaceOp = 'startSeq' in op
+          ? { op: 'replace', startSeq: op.startSeq + offset, endSeq: op.endSeq + offset }
+          : { op: 'replace', start: op.start + offset, end: op.end + offset }
+      }
+      return { ...entry, event }
+    }),
+  }
+}
+
 export interface ToolEventView {
   for: 'call' | 'result'
   view: JsonRecord
@@ -126,9 +147,21 @@ export function projectCodexNativeHistory(
     const time = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now()
     let step = 1
     append('turn/start', { turn: turnNumber, ...(nativeTurnId === undefined ? {} : { nativeTurnId }) }, time)
+    let hasMessage = false
     append('step/start', { turn: turnNumber, step }, time)
     for (let itemIndex = 0;itemIndex < turnItems.length;itemIndex += 1) {
       const item = turnItems[itemIndex]!
+      // DSH settles one assistant node per (turn, step). Keep intervening
+      // tool calls with their preceding message until the next reply starts.
+      if (isAssistantItem(item.type)) {
+        if (hasMessage) {
+          const boundary = normalizeTime(item.createdAt) || time
+          append('step/end', { turn: turnNumber, step }, boundary)
+          step += 1
+          append('step/start', { turn: turnNumber, step }, boundary)
+        }
+        hasMessage = true
+      }
       let toolCallSeq: number | undefined
       const turnModel = projectCodexModel(turn)
       const selection: CodexModelSelection = turnModel.model === undefined
@@ -165,11 +198,6 @@ export function projectCodexNativeHistory(
           event.type === 'tool/result' && toolCallSeq !== undefined ? [toolCallSeq] : undefined,
         )
         if (event.type === 'tool/call') toolCallSeq = eventSeq
-      }
-      if (endsCodexAssistantStep(item)) {
-        const boundary = normalizeTime(item.createdAt) || time
-        append('step/end', { turn: turnNumber, step }, boundary)
-        append('step/start', { turn: turnNumber, step: ++step }, boundary)
       }
     }
     // Promote the already projected blocks so the tool and final reply share
@@ -326,6 +354,10 @@ export function adaptCodexHistoryPage(value: unknown, sessionGeneration: Harness
     header: { ...header, version: 3, isSeeded: sourceHeader.isSeeded === true },
     records,
   }
+}
+
+export function isAssistantItem(type: unknown): boolean {
+  return type === 'agentMessage' || type === 'reasoning' || type === 'plan' || type === 'error'
 }
 
 export function itemEvents(

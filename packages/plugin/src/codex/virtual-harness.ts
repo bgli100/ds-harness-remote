@@ -1,4 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { moveBefore } from '../virtual-order.js'
+import { CodexManualOrder } from './virtual-order.js'
+import { commandMessages, type CommandMessages } from './command-locale.js'
+import { commandCatalog, parseCommand, permissionLabel, goalCommand, formatDiff, formatSkills, type CommandFeatures } from './virtual-commands.js'
+import { DesktopUploadReceipts } from '../desktop-upload-receipts.js'
 import type { DisplaySession } from '@ds-harness-remote/client-core'
 import { CodexRemoteClient, projectCodexThread } from '@ds-harness-remote/client-core'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
@@ -46,6 +51,7 @@ import {
   CODEX_DEFAULT_PERMISSION,
   CODEX_IMAGE_ATTACHMENT_PREFIX,
   codexImageLimitsProjection,
+  codexPermissionCatalog,
   codexPermissionsProjection,
   codexPromptInput,
   fail,
@@ -71,6 +77,7 @@ import {
   isCodexNativeHistoryPage,
   paginateCodexNativeHistory,
   projectCodexNativeHistory,
+  shiftHistoryPage,
 } from './virtual-history.js'
 import { CodexLiveProjection } from './virtual-live.js'
 import type { CodexUsageState } from './virtual-usage.js'
@@ -134,7 +141,22 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private checkingRecentThreads = false
   private catalogLoadedAt = 0
   private lastProjectionSeq = 0
+  private orderQueue = Promise.resolve()
   private commandSeq = 0
+  private messages = commandMessages('en')
+
+  setCommandLocale(locale: string): void {
+    const next = commandMessages(locale)
+    if (next === this.messages) return
+    this.messages = next
+    this.events.emitRemoteEvent('commands/change', [])
+    this.events.emitRemoteEvent('permission-presets/catalog-changed', [])
+    for (const sessionId of new Set([...this.follows].map(follow => follow.sessionId))) {
+      this.events.publishProjection(sessionId, 'permissions',
+        this.permissionsProjection(sessionId), this.nextProjectionSeq())
+    }
+  }
+
   private selectedWorkspaceId?: string
   private lastOpenedSessionId?: string
   private readonly openedWorkspaceSessions = new Map<string, string>()
@@ -146,6 +168,9 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     private sessionGeneration: HarnessSessionGeneration = 'legacy',
     private readonly hostCarrier?: RemoteTypertGatewayTarget,
     private readonly historyCache: CodexSessionHistoryCache = new CodexSessionHistoryCache(),
+    private readonly commands: CommandFeatures = {},
+    private readonly order = new CodexManualOrder(),
+    private readonly projectManagement = false,
   ) {
     const owner = this
     this.live = new CodexLiveProjection({
@@ -156,6 +181,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       sessionTitle: (...args) => owner.sessionTitle(...args),
       modelSelection: (...args) => owner.modelSelection(...args),
       permissionsProjection: (...args) => owner.permissionsProjection(...args),
+      permissionSelection: (...args) => owner.permissionSelection(...args),
       get sessionGeneration() { return owner.sessionGeneration },
       get client() { return owner.client },
       get closed() { return owner.closed },
@@ -176,6 +202,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       get pendingApprovals() { return owner.pendingApprovals },
       emitApproval: (...args) => owner.events.emitApproval(...args),
       get imageAttachments() { return owner.imageAttachments },
+      openJournal: (threadId, cursor) => owner.historyCache.openJournal(threadId, cursor),
+      advanceJournal: (threadId, seq) => owner.historyCache.advanceJournal(threadId, seq),
       invalidateThreadHistory: threadId => owner.historyCache.invalidateThread(threadId),
       rememberSteerReceipt: (threadId, turnId, itemId, requestId) => owner.historyCache.rememberPrompt({ threadId, turnId, itemId, requestId }),
     })
@@ -200,8 +228,13 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     sessionGeneration: HarnessSessionGeneration = 'legacy',
     hostCarrier?: RemoteTypertGatewayTarget,
     historyCache?: CodexSessionHistoryCache,
+    features: { codexCommands?: boolean; workspaceGit?: boolean; codexProjectManagement?: boolean } = {},
+    order = new CodexManualOrder(),
   ): CodexVirtualHarness {
-    return new CodexVirtualHarness(new CodexRemoteClient(core), host, sessionGeneration, hostCarrier, historyCache)
+    return new CodexVirtualHarness(new CodexRemoteClient(core), host, sessionGeneration, hostCarrier, historyCache, {
+      codexCommands: features.codexCommands,
+      ...(features.workspaceGit ? { diff: (sessionId, signal) => core.rpc('workspace.git.diff', { sessionId }, signal) } : {}),
+    }, order, features.codexProjectManagement)
   }
 
   async workspaces(signal?: AbortSignal): Promise<CodexVirtualWorkspaceView[]> {
@@ -264,30 +297,29 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       undefined)?.id
   }
 
-  private readonly desktopFileReceipts = new Map<string, { sessionId: string; part: JsonRecord }>()
+  private readonly desktopFileReceipts = new DesktopUploadReceipts()
 
-  async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<void> {
-    const workspace = this.selectedWorkspace(await this.currentCatalog(signal))
-    if (workspace?.sessionIds.includes(sessionId)) return
+  async assertDesktopUploadSession(sessionId: string, signal: AbortSignal): Promise<string> {
     // thread/start is authoritative for a draft even before the workspace
     // catalog refresh can observe its first turn.
     const draft = this.pendingThreads.get(nativeThreadId(sessionId))
-    const cwd = string(draft?.cwd)
-    if (workspace === undefined || cwd === undefined || !containsPath(workspace.path, cwd)) {
-      throw new Error('The selected CodeX session is no longer in this workspace.')
+    const draftCwd = string(draft?.cwd)
+    let catalog = await this.currentCatalog(signal)
+    // session/create returns before the background catalog includes the new Thread.
+    if (this.pendingThreads.has(nativeThreadId(sessionId)) && !catalog.sessions.some(item => item.id === sessionId)) {
+      catalog = this.catalogPromise ? await awaitWithAbort(this.catalogPromise, signal) : await this.refreshCatalog(signal, true)
     }
+    // Native sidebar navigation can change the open Session without replacing this carrier.
+    const workspace = sessionId === this.lastOpenedSessionId
+      ? catalog.workspaces.find(item => item.sessionIds.includes(sessionId))
+      : this.selectedWorkspace(catalog)
+    if (workspace && draftCwd && containsPath(workspace.path, draftCwd)) return draftCwd
+    if (!workspace?.sessionIds.includes(sessionId)) throw new Error('The selected CodeX session is no longer in this workspace.')
+    return catalog.sessions.find(item => item.id === sessionId)?.cwd ?? workspace.path
   }
 
   registerDesktopUpload(sessionId: string, receiptId: string, part: JsonRecord): void {
-    if (part.type === 'image' && typeof part.data === 'string') {
-      let pending = part.data.length
-      for (const receipt of this.desktopFileReceipts.values()) {
-        if (typeof receipt.part.data === 'string') pending += receipt.part.data.length
-      }
-      if (pending > Math.ceil(100 * 1024 * 1024 / 3) * 4) throw new Error('Too many pending CodeX images.')
-    }
-    this.desktopFileReceipts.set(receiptId, { sessionId, part })
-    if (this.desktopFileReceipts.size > 64) this.desktopFileReceipts.delete(this.desktopFileReceipts.keys().next().value!)
+    this.desktopFileReceipts.register(sessionId, receiptId, part)
   }
 
   async invoke(request: TypertGatewayRequest): Promise<unknown> {
@@ -320,10 +352,12 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case 'workspace/create': return business(await this.createWorkspace(requestArg(args), signal))
         case 'workspace/rename': return business(await this.renameWorkspace(requestArg(args)))
         case 'workspace/delete': return business(failure('workspace-read-only', 'CodeX virtual Workspaces cannot be deleted.'))
-        case 'workspace/insertBefore': return business({
-          workspaceIds: nativeVisibleWorkspaces(await this.currentCatalog(signal), this.selectedWorkspaceId).map(item => item.workspaceId),
-        })
-        case 'workspace/insertSessionBefore': return business(await this.workspaceForSession(requestArg(args), signal))
+        case 'workspace/insertBefore': {
+          const operation = this.orderQueue.then(() => this.moveWorkspace(requestArg(args), signal))
+          this.orderQueue = operation.then(() => undefined, () => undefined)
+          return business(await operation)
+        }
+        case 'workspace/insertSessionBefore': return business(await this.moveSession(requestArg(args), signal))
         case 'workspace/archiveSession': return business(await this.archiveSession(requestArg(args), signal))
         case 'session/list': return business(success({ items: await this.sessionSummaries(signal) }))
         case 'session/projections': return business(await this.sessionProjections(requestArg(args), signal))
@@ -359,6 +393,16 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case 'directoryPicker/list': return business(await this.listDirectory(requestArg(args), signal))
         case 'skills/list': return business(success({ items: [] }))
         case 'job/kill': return this.hostCarrier === undefined ? business(success({ outcome: 'already-finished' })) : await this.hostCarrier.dispatch(endpoint, payload, signal)
+        case 'permissionPresets/catalog': return ok(codexPermissionCatalog(this.messages))
+        case 'permissionPresets/set': {
+          const request = requestArg(args)
+          const sessionId = requiredString(request.sessionId, 'sessionId')
+          if (typeof request.preset !== 'string' || !isCodexPermissionPreset(request.preset)) return fail('bad-request', this.messages.invalidPreset)
+          const effective = await this.switchPermission(sessionId, request.preset, signal)
+          return effective === request.preset
+            ? ok({ currentValue: effective })
+            : fail('permission-unconfirmed', this.messages.permissionFailed)
+        }
         case 'commands/list': return ok(this.commandList(args))
         case 'commands/execute': return ok(await this.executeCommand(args, signal))
         default: return this.hostCarrier === undefined
@@ -457,10 +501,14 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
     const current = loadCatalog(this.client, undefined, this.pendingThreads, this.blankThreads).then(loaded => {
       const catalog = this.withoutDeletedSessions(loaded)
+      this.order.apply(catalog.workspaces)
       const previous = this.catalog
       if (this.selectedWorkspaceId !== undefined
         && !catalog.workspaces.some(workspace => workspace.workspaceId === this.selectedWorkspaceId)) {
         this.selectedWorkspaceId = undefined
+      }
+      for (const session of catalog.sessions) {
+        if (displayTitle(session) !== null) this.provisionalTitles.delete(session.id)
       }
       this.catalog = catalog
       this.catalogLoadedAt = Date.now()
@@ -566,7 +614,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   }
 
   private permissionsProjection(sessionId: string): unknown {
-    return codexPermissionsProjection(this.permissionSelection(sessionId), this.lastConfirmedPermissions.get(sessionId))
+    return codexPermissionsProjection(this.permissionSelection(sessionId), this.messages, this.lastConfirmedPermissions.get(sessionId))
   }
 
   private setPermissionSelection(sessionId: string, preset: CodexPermissionPreset | undefined, lastConfirmed?: CodexPermissionPreset): void {
@@ -577,56 +625,114 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     this.events.publishProjection(sessionId, 'permissions', this.permissionsProjection(sessionId), this.nextProjectionSeq())
   }
 
+  private async switchPermission(sessionId: string, preset: CodexPermissionPreset, signal: AbortSignal) {
+    const threadId = nativeThreadId(sessionId)
+    const result = await this.client.request('thread/resume', { threadId, permissionPreset: preset }, signal)
+    const effective = codexPermissionPresetFromResponse(result)
+    this.historyCache.invalidateThread(threadId)
+    this.setPermissionSelection(sessionId, effective)
+    return effective
+  }
+
   private commandList(args: JsonRecord): unknown[] {
     nativeThreadId(requiredString(args.agentId, 'agentId'))
-    return [{
-      name: 'permission',
-      description: 'Switch the CodeX Remote sandbox mode and approval policy',
-      input: { hint: '<preset>' },
-    }, { name: 'quota', description: '查看 Codex 周额度和重置时间' }]
+    return [...commandCatalog(this.commands, this.messages), { name: 'quota', description: '查看 Codex 周额度和重置时间' }]
   }
 
   private async executeCommand(args: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(args.agentId, 'agentId')
     const threadId = nativeThreadId(sessionId)
-    const line = requiredString(args.line, 'command line').trim()
-    if (!Array.isArray(args.images)) throw new Error('The CodeX command image list is required.')
-    if (line === '/quota') {
-      const commandId = `codex-quota:${++this.commandSeq}`
-      if (args.images.length) return { commandId, result: { kind: 'error', text: '请单独发送 /quota 查询周额度。' } }
-      const quota = await this.client.request('account/rateLimits/read', {}, signal).catch(() => undefined)
-      signal.throwIfAborted()
-      return { commandId, result: { kind: 'success', text: formatCodexWeeklyQuota(quota) } }
-    }
-    const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line)
-    if (match === null) return undefined
-
-    const commandId = `codex-permission:${++this.commandSeq}`
-    if (args.images.length > 0) return {
-      commandId,
-      result: { kind: 'error', text: 'CodeX Remote permission commands do not accept attachments.' },
-    }
-    const requested = (match[1] ?? '').trim()
-    if (requested === '') {
-      await this.readHistoryPage(threadId, { maxMessages: 1 }, signal)
-      const preset = this.permissionSelection(sessionId)
-      const lastConfirmed = this.lastConfirmedPermissions.get(sessionId)
-      return {
-        commandId,
-        result: { kind: 'success', text: preset !== undefined ? `current preset ${preset}`
-          : lastConfirmed !== undefined ? `last confirmed preset ${lastConfirmed}` : 'Host settings (not reported)' },
+    const t = this.messages
+    const line = requiredString(args.line, 'command line')
+    const command = line.trim() === '/quota'
+      ? { name: 'quota', argument: '' } : parseCommand(line, this.commands, t)
+    if (!command) return undefined
+    const lists = [args.submittedAttachments, args.attachments, args.images].filter(value => value !== undefined)
+    if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error(t.invalidAttachments)
+    const { name, argument } = command
+    const commandId = `codex-${name}:${++this.commandSeq}`
+    const emit = (type: string, data: JsonRecord) => {
+      for (const follow of this.follows) {
+        if (follow.sessionId === sessionId) this.live.pushEvent(follow, type, { commandId, ...data })
       }
     }
-    if (!isCodexPermissionPreset(requested)) return {
-      commandId,
-      result: { kind: 'error', text: `unknown preset "${requested}" (available: workspace-write, danger-full-access)` },
+    emit('command/run', { name, source: { kind: 'user' } })
+    let result: { kind: 'success' | 'error'; text: string }
+    try {
+      if (lists.some(list => list.length > 0)) result = { kind: 'error', text: t.attachments }
+      else if (argument && name !== 'permission' && name !== 'goal') {
+        result = { kind: 'error', text: `/${name} · ${t.noArguments}` }
+      } else {
+        result = await this.runCommand(sessionId, threadId, name, argument, signal, t)
+      }
+    } catch (error) {
+      const code = error instanceof Error ? errorCode(error) : undefined
+      const text = code === 'CODEX_THREAD_BUSY' || code === 'CODEX_TURN_OWNED' ? t.busy
+        : code === 'METHOD_NOT_ALLOWED' || code === 'CODEX_GOALS_UNAVAILABLE' ? t.unsupported
+        : `/${name} · ${t.unconfirmed}`
+      result = { kind: 'error', text }
     }
-    const result = await this.client.request('thread/resume', { threadId, permissionPreset: requested }, signal)
-    const effective = codexPermissionPresetFromResponse(result)
-    if (effective === undefined) throw new Error('The Host did not confirm the CodeX permission preset.')
-    this.setPermissionSelection(sessionId, effective)
-    if (effective !== requested) throw new Error('The Host did not apply the requested CodeX permission preset.')
-    return { commandId, result: { kind: 'success', text: `preset ${effective}` } }
+    emit('command/done', result)
+    return { commandId, result }
+  }
+
+  private async runCommand(sessionId: string, threadId: string, name: string, argument: string, signal: AbortSignal, t: CommandMessages) {
+    const done = (text: string) => ({ kind: 'success' as const, text })
+    const reject = (text: string) => ({ kind: 'error' as const, text })
+    switch (name) {
+      case 'quota': {
+        const quota = await this.client.request('account/rateLimits/read', {}, signal).catch(() => undefined)
+        signal.throwIfAborted()
+        return done(formatCodexWeeklyQuota(quota))
+      }
+      case 'permission': {
+        if (!argument) {
+          await this.readHistoryPage(threadId, { maxMessages: 1 }, signal)
+          return done(`${t.permissions}${t.colon}${permissionLabel(t, this.permissionSelection(sessionId))}`)
+        }
+        const requested = argument === '工作区内修改' ? 'workspace-write' : argument === '完全权限' ? 'danger-full-access' : argument
+        if (!isCodexPermissionPreset(requested)) return reject(t.invalidPreset)
+        const effective = await this.switchPermission(sessionId, requested, signal)
+        if (effective !== requested) return reject(t.permissionFailed)
+        return done(`${t.permissions}${t.colon}${permissionLabel(t, effective)}`)
+      }
+      case 'status': {
+        const thread = record(record(await this.client.request('thread/read', { threadId, includeTurns: false }, signal)).thread)
+        if (thread.id !== threadId) return reject(t.unconfirmed)
+        const state = record(thread.status).type
+        const label = state === 'active' ? t.running : state === 'idle' ? t.idle : state === 'notLoaded' ? t.notLoaded
+          : state === 'systemError' ? t.systemError : t.unknown
+        const model = this.modelSelection(sessionId, await this.models(signal))
+        const permission = state === 'notLoaded' ? undefined : this.permissionSelection(sessionId)
+        const selection = [model.model, model.reasoningEffort].filter(Boolean).join(' ')
+        return done([`${t.state}${t.colon}${label}`, `${t.model}${t.colon}${selection}`,
+          `${t.permissions}${t.colon}${permissionLabel(t, permission)}`].join(' · '))
+      }
+      case 'fork': {
+        const fork = await this.forkSession({ sessionId }, signal)
+        return fork.ok ? done(`${t.forked} ${fork.value.sessionId}`) : reject(t.unconfirmed)
+      }
+      case 'goal': return done(await goalCommand(this.client, threadId, argument, signal, t))
+      case 'diff': return this.commands.diff
+        ? done(formatDiff(await this.commands.diff(sessionId, signal), t)) : reject(t.unsupported)
+      case 'skills': return done(formatSkills(await this.client.request('dsh/skills', { threadId }, signal), t))
+      case 'review':
+      case 'compact': {
+        if (this.activeTurnId(threadId)) return reject(t.busy)
+        if (!this.blankThreads.has(threadId) && !this.pendingThreads.has(threadId)) {
+          await this.client.request('thread/resume', { threadId }, signal)
+        }
+        const method = name === 'review' ? 'review/start' : 'thread/compact/start'
+        const result = record(await this.client.request(method, { threadId }, signal))
+        if (result.started !== true) return reject(t.unconfirmed)
+        if (name === 'review') {
+          this.blankThreads.delete(threadId)
+          this.historyCache.invalidateThread(threadId)
+        }
+        return done(name === 'review' ? t.reviewStarted : t.compactStarted)
+      }
+      default: return reject(t.unsupported)
+    }
   }
 
   private sessionTitle(sessionId: string): string | null {
@@ -724,7 +830,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private sessionSummary(
     session: DisplaySession,
-    options: { blank: boolean; loaded?: boolean; modelSelection: CodexModelSelection; asOfSeq?: number },
+    options: { blank: boolean; lastPromptAt?: number | null; loaded?: boolean; modelSelection: CodexModelSelection; asOfSeq?: number },
   ): unknown {
     const running = sessionRunning(session)
     return {
@@ -739,7 +845,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         asOfSeq: options.asOfSeq ?? 0,
         values: {
           title: this.displaySessionTitle(session),
-          sessionListMetadata: { blank: options.blank, lastPromptAt: options.blank ? null : session.updatedAt || null },
+          sessionListMetadata: { blank: options.blank, lastPromptAt: options.blank ? null : options.lastPromptAt ?? (session.updatedAt || null) },
           modelSelection: modelSelectionProjection(options.modelSelection, this.selectedModels.get(session.id)),
           permissions: this.permissionsProjection(session.id),
           imageLimits: codexImageLimitsProjection(),
@@ -784,13 +890,52 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return failure('workspace-read-only', `CodeX virtual Workspace ${string(request.workspaceId) ?? ''} cannot be renamed.`)
   }
 
-  private async workspaceForSession(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
-    const sessionId = string(request.sessionId)
+  private async moveWorkspace(request: JsonRecord, signal: AbortSignal) {
     const catalog = await this.currentCatalog(signal)
-    const workspace = catalog.workspaces.find(item => sessionId !== undefined && item.sessionIds.includes(sessionId))
-    return workspace === undefined
-      ? failure('workspace-not-found', 'The CodeX virtual Workspace was not found.')
-      : success({ workspace: nativeWorkspace(workspace) })
+    const workspaceId = requiredString(request.workspaceId, 'workspaceId')
+    const before = request.beforeWorkspaceId
+    const current = nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).map(item => item.workspaceId)
+    const workspaceIds = moveBefore(current, workspaceId, before)
+    if (!workspaceIds) return failure('workspace/not-found', 'Unknown workspace or anchor.', { workspaceId: current.includes(workspaceId) && typeof before === 'string' ? before : workspaceId })
+    if (workspaceIds === current) return success({ workspaceIds })
+    signal.throwIfAborted()
+    if (this.closed) throw new Error('The CodeX workspace is closed.')
+    if (catalog.nativeProjects && this.projectManagement) {
+      const projects = new Map(catalog.projects.map(project => [codexProjectWorkspaceId(project.id), project.id]))
+      const projectId = projects.get(workspaceId)
+      const beforeProjectId = typeof before === 'string' ? projects.get(before) : null
+      if (!projectId || beforeProjectId === undefined) return failure('workspace/not-found', 'Unknown Codex project.', { workspaceId })
+      await this.client.request('project/move', { projectId, beforeProjectId }, signal)
+    }
+    // A refresh may have completed while the Host was processing the move.
+    const latest = this.catalog ?? catalog
+    const ordered = moveBefore(latest.workspaces.map(item => item.workspaceId), workspaceId, before)
+    if (!ordered || this.closed) return failure('workspace/not-found', 'The workspace selection changed.', { workspaceId })
+    this.order.workspaceIds = catalog.nativeProjects && this.projectManagement ? undefined : ordered
+    this.order.apply(latest.workspaces, ordered)
+    const value = { workspaceIds: nativeVisibleWorkspaces(latest, this.selectedWorkspaceId).map(item => item.workspaceId) }
+    for (const queue of this.workspaceStreams) queue.push({ type: 'order', ...value })
+    return success(value)
+  }
+
+  private async moveSession(request: JsonRecord, signal: AbortSignal) {
+    const catalog = await this.currentCatalog(signal)
+    const workspaceId = requiredString(request.workspaceId, 'workspaceId')
+    const sessionId = requiredString(request.sessionId, 'sessionId')
+    const workspace = nativeVisibleWorkspaces(catalog, this.selectedWorkspaceId).find(item => item.workspaceId === workspaceId)
+    if (!workspace) return failure('workspace/not-found', 'Unknown workspace.', { workspaceId })
+    const sessionIds = moveBefore(workspace.sessionIds, sessionId, request.beforeSessionId)
+    if (!sessionIds) return failure('workspace/move-invalid', 'Session or anchor is outside this workspace.', {
+      workspaceId, sessionId, ...(typeof request.beforeSessionId === 'string' ? { beforeSessionId: request.beforeSessionId } : {}),
+    })
+    signal.throwIfAborted()
+    if (this.closed) throw new Error('The CodeX workspace is closed.')
+    if (sessionIds !== workspace.sessionIds) {
+      this.order.sessions.set(workspaceId, sessionIds)
+      workspace.sessionIds = sessionIds
+      for (const queue of this.workspaceStreams) queue.push({ type: 'upsert', workspace: nativeWorkspace(workspace) })
+    }
+    return success({ workspace: nativeWorkspace(workspace) })
   }
 
   private selectedWorkspace(catalog: CatalogState): CodexVirtualWorkspaceView | undefined {
@@ -842,6 +987,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = requiredString(request.sessionId, 'sessionId')
     const threadId = nativeThreadId(sessionId)
     await this.client.request('thread/archive', { threadId }, signal)
+    this.desktopFileReceipts.clear(sessionId)
     this.pendingThreads.delete(threadId)
     this.blankThreads.delete(threadId)
     this.selectedPermissions.delete(sessionId)
@@ -929,7 +1075,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       model: selection.model,
       permissionPreset: requestedPreset,
     }, signal))
-    const permissionPreset = codexPermissionPresetFromResponse(result) ?? requestedPreset
+    const permissionPreset = codexPermissionPresetFromResponse(result)
     const thread = { ...record(result.thread), cwd, turns: array(record(result.thread).turns),
       ...(project === undefined ? {} : { projectId: project.id }),
     }
@@ -938,7 +1084,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     this.pendingThreads.set(projected.nativeId, thread)
     this.blankThreads.add(projected.nativeId)
     this.selectedModels.set(projected.id, selection)
-    this.selectedPermissions.set(projected.id, permissionPreset)
+    if (permissionPreset !== undefined) this.selectedPermissions.set(projected.id, permissionPreset)
     const current = this.catalog ?? catalog
     const chosen = current.workspaces.find(item => item.workspaceId === workspace?.workspaceId)
     if (chosen !== undefined) {
@@ -968,7 +1114,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return success({ sessionId: projected.id })
   }
 
-  private async forkSession(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
+  private async forkSession(request: JsonRecord, signal: AbortSignal) {
     const sessionId = requiredString(request.sessionId, 'sessionId')
     const result = record(await this.client.request('thread/fork', {
       threadId: nativeThreadId(sessionId),
@@ -986,17 +1132,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private async prompt(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(request.sessionId, 'sessionId')
-    const receipts = new Set<string>()
-    const content = array(request.content).map(part => {
-      const block = record(part)
-      const receiptId = block.type === 'file' ? string(block.receiptId) : undefined
-      if (receiptId === undefined) return part
-      const receipt = this.desktopFileReceipts.get(receiptId)
-      if (receipt?.sessionId !== sessionId || receipts.has(receiptId)) return part
-      receipts.add(receiptId)
-      return receipt.part
-    })
-    const input = codexPromptInput(content)
+    const receipts = this.desktopFileReceipts.resolve(sessionId, request.content)
+    const input = codexPromptInput(receipts.content)
     if (input === undefined) return failure('attachment-error', 'CodeX requires supported images or a current upload receipt from this session.')
     const threadId = nativeThreadId(sessionId)
     const wantsSteer = request.mode === 'steer'
@@ -1024,34 +1161,31 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         }
       })()
     const selection = knownSelection ?? this.modelSelection(sessionId, await this.models(signal))
-    let selectedPermission = this.permissionSelection(sessionId)
     const isFreshBlankThread = this.blankThreads.has(threadId)
     if (!isFreshBlankThread && steerTurnId === undefined) {
       const resumeResult = await this.client.request('thread/resume', {
         threadId,
         model: selection.model,
       }, signal)
-      const serverPreset = codexPermissionPresetFromResponse(resumeResult)
-      if (selectedPermission === undefined && serverPreset !== undefined) {
-        selectedPermission = serverPreset
-        this.setPermissionSelection(sessionId, serverPreset)
+      // An already-loaded thread can return only its metadata. A reported
+      // policy supersedes the display cache, even when it has no matching preset.
+      const settings = record(resumeResult)
+      if (['approvalPolicy', 'sandbox', 'sandboxPolicy', 'threadSettings'].some(key => Object.hasOwn(settings, key))) {
+        this.setPermissionSelection(sessionId, codexPermissionPresetFromResponse(settings))
       }
     }
-    if ([...receipts].some(id => !this.desktopFileReceipts.has(id))) {
+    if (!receipts.consume()) {
       return failure('attachment-error', 'A CodeX upload was already submitted. Select the attachment again.')
     }
     if (steerTurnId !== undefined) {
-      for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId)
       await this.live.steer(sessionId, steerTurnId, input, string(request.requestId), signal)
     } else {
       const requestId = string(request.requestId)
       this.pendingRequestIds.set(sessionId, requestId ?? '')
-      for (const receiptId of receipts) this.desktopFileReceipts.delete(receiptId)
       const result = record(await this.client.request('turn/start', {
         threadId,
         input,
         ...codexModelParams(selection),
-        ...(selectedPermission === undefined ? {} : { permissionPreset: selectedPermission }),
       }, signal))
       const turnId = string(record(result.turn).id)
       if (requestId && turnId !== undefined) this.historyCache.rememberPrompt({ threadId, turnId, requestId })
@@ -1095,12 +1229,20 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private async cancel(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(request.sessionId, 'sessionId')
     const threadId = nativeThreadId(sessionId)
-    const { turnId, status } = await this.turnForCommand(threadId, signal)
-    if (turnId !== undefined) {
-      await this.client.request('turn/interrupt', { threadId, turnId }, signal)
-    } else if (status !== 'idle' && status !== 'notLoaded') {
-      return failure('cancel-unavailable', 'The CodeX Host could not confirm a turn to interrupt.')
+    let turnId = this.activeTurnId(threadId)
+    if (turnId === undefined) {
+      this.historyCache.invalidateThread(threadId)
+      turnId = (await this.readHistoryPage(threadId, { maxMessages: 1 }, signal, false)).activeTurnId
+      if (!turnId) {
+        const response = record(await this.client.request('thread/read', { threadId, includeTurns: false }, signal))
+        const thread = record(response.thread)
+        const status = thread.id === threadId ? string(record(thread.status).type) : undefined
+        if (status === 'idle' || status === 'notLoaded') return success({ accepted: true })
+        return failure('cancel-unavailable', 'The CodeX Host could not confirm a turn to interrupt.')
+      }
     }
+    signal.throwIfAborted()
+    await this.client.request('turn/interrupt', { threadId, turnId }, signal)
     this.historyCache.invalidateThread(threadId)
     return success({ accepted: true })
   }
@@ -1118,7 +1260,10 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
 
   private async sessionProjections(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = requiredString(request.sessionId, 'sessionId')
-    const catalog = await this.currentCatalog(signal)
+    let catalog = await this.currentCatalog(signal)
+    if (!catalog.sessions.some(item => item.id === sessionId) && this.catalogPromise) {
+      catalog = await awaitWithAbort(this.catalogPromise, signal)
+    }
     const session = catalog.sessions.find(item => item.id === sessionId)
     if (session === undefined) return success(null)
     const threadId = nativeThreadId(sessionId)
@@ -1128,14 +1273,15 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return success(record(this.sessionSummary(session, {
       blank: cursor < 0,
       modelSelection: this.modelSelection(sessionId, directory),
-      asOfSeq: cursor,
+      lastPromptAt: session.updatedAt || null,
+      asOfSeq: cursor + this.historyCache.journalOffset(threadId),
     })).projections)
   }
 
   private async sessionPage(request: JsonRecord, signal: AbortSignal): Promise<unknown> {
     const sessionId = sessionIdFromAddress(record(request.address))
     try {
-      const page = await this.readHistoryPage(nativeThreadId(sessionId), {
+      const page = await this.readJournalPage(nativeThreadId(sessionId), {
         beforeSeq: optionalNonNegativeInteger(request.beforeSeq),
         throughSeq: optionalInteger(request.throughSeq),
         maxMessages: optionalPositiveInteger(request.limit) ?? optionalPositiveInteger(request.maxMessages),
@@ -1168,10 +1314,25 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     return { status, turnId: isCodexNativeHistoryPage(page, `codex:${threadId}`) ? page.activeTurnId : undefined }
   }
 
+  private async readJournalPage(
+    threadId: string,
+    page: { beforeSeq?: number; throughSeq?: number; maxMessages?: number; turnWindow?: VirtualHistoryTurnWindow },
+    signal?: AbortSignal,
+  ): Promise<CodexNativeHistoryPage> {
+    const offset = this.historyCache.journalOffset(threadId)
+    const result = await this.readHistoryPage(threadId, {
+      ...page,
+      beforeSeq: page.beforeSeq === undefined ? undefined : Math.max(0, page.beforeSeq - offset),
+      throughSeq: page.throughSeq === undefined ? undefined : Math.max(-1, page.throughSeq - offset),
+    }, signal)
+    return shiftHistoryPage(result, offset)
+  }
+
   private async readHistoryPage(
     threadId: string,
     page: { beforeSeq?: number; throughSeq?: number; maxMessages?: number; turnWindow?: VirtualHistoryTurnWindow },
     signal?: AbortSignal,
+    allowStale = true,
   ): Promise<CodexNativeHistoryPage> {
     signal?.throwIfAborted()
     const sessionGeneration = this.sessionGeneration
@@ -1226,7 +1387,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
           }
         } catch (error) {
           if (!isLegacySessionHistoryUnsupported(error)) {
-            if (!sharedSignal.aborted && !(error instanceof Error && errorCode(error) === 'RESPONSE_TOO_LARGE')) {
+            if (allowStale && !sharedSignal.aborted && !(error instanceof Error && errorCode(error) === 'RESPONSE_TOO_LARGE')) {
               const stale = this.historyCache.getStalePage(threadId, sessionGeneration, boundedPage)
               if (stale !== undefined) return stale
             }
@@ -1243,7 +1404,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
             // or disconnect) may be projected as its empty baseline.
             const code = historyError instanceof Error ? errorCode(historyError) : undefined
             if (!this.blankThreads.has(threadId) || code !== 'CODEX_UPSTREAM_ERROR') {
-              if (!sharedSignal.aborted) {
+              if (allowStale && !sharedSignal.aborted) {
                 const stale = this.historyCache.getStalePage(threadId, sessionGeneration, boundedPage)
                 if (stale !== undefined) return stale
               }
@@ -1347,7 +1508,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const beforeSeq = optionalNonNegativeInteger(request.beforeSeq)
     let history: CodexNativeHistoryPage
     try {
-      history = await this.readHistoryPage(nativeThreadId(sessionId), {
+      history = await this.readJournalPage(nativeThreadId(sessionId), {
         beforeSeq,
         throughSeq: optionalInteger(request.throughSeq),
         maxMessages: optionalPositiveInteger(request.maxMessages) ?? optionalPositiveInteger(request.limit),

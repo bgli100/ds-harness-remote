@@ -27,6 +27,7 @@ import type {
   UiWorkspaceClientServiceLike,
   WorkspacesClientServiceLike,
 } from './client/types.js'
+import { followCodexLocale, type CommandLocaleSource } from './client/codex-command-locale.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
 import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
@@ -70,9 +71,10 @@ const isHostcTunnel = (() => {
   }
 })()
 const originalPluginFetch = window.fetch
-const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown }
+const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown; dshDesktop?: unknown }
 const isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== undefined
   || desktopWindow.__TAURI__ !== undefined
+  || desktopWindow.dshDesktop !== undefined
   || (typeof document !== 'undefined'
     && typeof document.documentElement?.hasAttribute === 'function'
     && document.documentElement.hasAttribute('data-windows-titlebar'))
@@ -346,9 +348,8 @@ window.__ModuleLoader__.load({
       get<T = unknown>(name: string): T | undefined
       workspaces: WorkspacesClientServiceLike
       sessions: SessionsClientServiceLike
-      locale: {
+      locale: CommandLocaleSource & {
         bind(namespace: string): Translate
-        getLocale(): { active: 'zh' | 'en' }
         register(namespace: string, dictionaries: { zh: typeof zh; en: typeof en } & Record<string, Record<LocaleKey, string>>): () => void
       }
       slots: {
@@ -475,6 +476,10 @@ window.__ModuleLoader__.load({
             console.warn('ds-harness-remote: status event stream unavailable, polling status instead:', reason)
           },
         })
+      if (!isHostcTunnel) {
+        ctx.effect(() => followCodexLocale(ctx.locale, statusFeed, locale => control('codex.commands.locale', { locale })),
+          'ds-harness-remote: Codex command language')
+      }
       ctx.inject(['fileUpload'], uploadContext => {
         const service = uploadContext.get<UploadService>('fileUpload')
         if (service === undefined || isHostcTunnel || typeof originalPluginFetch !== 'function') return
@@ -723,7 +728,7 @@ window.__ModuleLoader__.load({
               return () => { pluginNavigationListeners.delete(listener) }
             },
           },
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           portal,
         }),
@@ -743,7 +748,7 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           onSignIn: openRemote,
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           remoteTools,
           taskNotifications,
@@ -759,7 +764,7 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           onSignIn: openRemote,
-          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
+          preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'google',
           sidebarEntry,
           remoteTools,
           taskNotifications,

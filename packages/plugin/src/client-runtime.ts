@@ -1,9 +1,11 @@
+import { AGENT_SHARE_SCOPE } from '@ds-harness-remote/protocol'
+import { connectPluginStream } from './plugin-stream.js'
 import type { ServerResponse } from 'node:http'
 import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
 import { parseCodexSessionId } from './codex/session-id.js'
 import { uploadRemoteBuffer } from './remote-file-upload.js'
-import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
-import { uploadLocalMentions } from './local-mention-upload.js'
+import { formatWorkspaceUploadBytes, workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
+import { withLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
 import { AgentAcpClient, CodexRemoteClient } from '@ds-harness-remote/client-core'
 import { attentionAckUnreadRequestSchema } from '@ds-harness-remote/protocol'
@@ -43,10 +45,13 @@ import {
   CodexVirtualHarness,
   discoverCodexVirtualWorkspaces,
 } from './codex/virtual-harness.js'
+import { CodexManualOrder } from './codex/virtual-order.js'
+import { codexImageDimensions } from './codex/codex-image-codec.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostWebServerLike } from './control-route.js'
 import { registerControlRoute } from './control-route.js'
-import { harnessSessionGeneration } from './harness-version.js'
+import { legacyDesktopTarget } from './harness-carrier-compat.js'
+import { harnessSessionGeneration, hasWorkspaceLocation } from './harness-version.js'
 import type { HostIdentity, IdentityStore } from './identity-store.js'
 import { uuidV7 } from './ids.js'
 import type { SafeLogger } from './logging.js'
@@ -74,7 +79,6 @@ import {
   modelShareListResponseSchema,
   modelShareOpenResponseSchema,
 } from './model-share/index.js'
-import { imageDimensions } from './codex/codex-image-codec.js'
 
 const DEFAULT_POOL_IDLE_TIMEOUT_MS = 45_000
 
@@ -153,6 +157,56 @@ function isRemoteAlive(remote: ConnectedRemote): boolean {
 }
 
 export class ClientModeRuntime {
+  async acceptAgentShareInvite(code: string, signal?: AbortSignal) {
+    this.assertHostAuthorizationForDeviceDiscovery()
+    await this.ensureIdentity()
+    return this.server.acceptAgentShareInvite(code, signal)
+  }
+
+  async receivedAgentShares(signal?: AbortSignal) {
+    this.assertHostAuthorizationForDeviceDiscovery()
+    await this.ensureIdentity()
+    return this.server.agentShares(signal)
+  }
+
+  async openPluginStream(ctx: import('@deepseek-ai/cordis').Context, deviceId: string, packageName: string, endpoint: string, signal?: AbortSignal) {
+    if (!deviceId || deviceId.trim() !== deviceId || this.closed || this.host?.hostStatus().pairingHostOnly) {
+      throw new Error('Invalid plugin stream target')
+    }
+    const lifetime = new AbortController()
+    const dispose = ctx.effect(() => () => lifetime.abort())
+    const combined = AbortSignal.any([lifetime.signal, this.sessionLifetime.signal, ...(signal ? [signal] : [])])
+    let remote: ConnectedRemote | undefined
+    let shared = false
+    const release = () => {
+      if (remote && shared) void remote.client.close().catch(() => undefined)
+      else if (remote) this.releaseBorrowRemote(remote)
+      remote = undefined
+      void dispose()
+    }
+    try {
+      combined.throwIfAborted()
+      try {
+        remote = await this.acquireBorrowRemote(deviceId, combined)
+      } catch (error) {
+        if (!(error instanceof ClientModeError) || error.code !== 'MEMBERSHIP_REQUIRED'
+          || packageName !== 'dsh-agent-share' || endpoint !== AGENT_SHARE_SCOPE) throw error
+        const grants = (await this.receivedAgentShares(combined)).filter(grant => grant.hostDeviceId === deviceId)
+        if (grants.length !== 1) throw error
+        // Never put a restricted channel into the ordinary UI/tools/borrow pool.
+        shared = true
+        remote = await this.connection.connect(deviceId, combined, { background: true, share: grants[0]! })
+      }
+      if (remote.target.deviceId !== deviceId || !remote.features.pluginStream || (!shared && this.peerSlots.get(deviceId)?.remote !== remote)) {
+        throw new Error('Plugin stream unavailable')
+      }
+      return await connectPluginStream(remote.client, deviceId, packageName, endpoint, combined, release)
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
+
   private async connect(targetDeviceId: string, signal?: AbortSignal): Promise<ConnectedRemote> {
     const lifetime = this.remoteLifetime.signal
     const connectionSignal = signal === undefined ? lifetime : AbortSignal.any([lifetime, signal])
@@ -188,6 +242,7 @@ export class ClientModeRuntime {
   private connected?: ConnectedRemote
   private readonly attentionFollow: ClientAttentionFollow
   private pendingWorkspaceSelection?: RemoteWorkspaceSelection
+  private codexCommandLocale = 'en'
   private codexVirtual?: CodexVirtualHarness
   private codexVirtualSelection?: { targetDeviceId: string; workspaceId: string }
   private readonly codexOpenedSessions = new Map<string, string>()
@@ -197,8 +252,8 @@ export class ClientModeRuntime {
   private readonly acpOpenedSessions = new Map<string, string>()
   private acpVirtualBackend = 'cursor'
   private readonly remoteHistoryCaches = new Map<string, RemoteSessionHistoryCache>()
-  private readonly codexHistoryCaches = new Map<string, CodexSessionHistoryCache>()
-  private readonly acpHistoryCaches = new Map<string, AcpSessionHistoryCache>()
+  private readonly codexViews = new Map<string, { history: CodexSessionHistoryCache; order: CodexManualOrder }>()
+  private readonly acpViews = new Map<string, { history: AcpSessionHistoryCache; sessionOrders: Map<string, string[]> }>()
   private readonly gatewaySwitch: TypertGatewaySwitch
   private readonly codexStreams = new Map<string, CodexLoopbackStream>()
   private connectionProgress?: ConnectionProgressState
@@ -254,7 +309,7 @@ export class ClientModeRuntime {
     const connected = this.host?.hostStatus().connectedClients?.find(peer => peer.deviceId === deviceId)
     if (connected?.name !== undefined && connected.name.trim() !== '') return connected.name
     try {
-      const devices = await this.devices()
+      const devices = await this.devices(undefined, false)
       const match = devices.find(device => device.deviceId === deviceId)
       return match?.name !== undefined && match.name.trim() !== '' ? match.name : undefined
     } catch {
@@ -514,7 +569,8 @@ export class ClientModeRuntime {
     })
     this.control = new ClientControl({
       detailedStatus: (...args) => owner.detailedStatus(...args),
-      devices: () => owner.devices().catch(error => {
+      activeBackend: () => owner.status().backend,
+      devices: () => owner.devices(undefined, false).catch(error => {
         if (!owner.closed) owner.logger.warn('Remote Host discovery failed', {
           code: safeErrorCode(error),
           ...(error instanceof ServerApiError ? { status: error.status, phase: error.phase, reason: error.reason, networkCode: error.networkCode } : {}),
@@ -532,6 +588,10 @@ export class ClientModeRuntime {
       listRemoteWorkspaces: (...args) => owner.listRemoteWorkspaces(...args),
       listCodexWorkspaces: (...args) => owner.listCodexWorkspaces(...args),
       openRemoteWorkspace: (...args) => owner.openRemoteWorkspace(...args),
+      setCodexCommandLocale: locale => {
+        owner.codexCommandLocale = locale
+        owner.codexVirtual?.setCommandLocale(locale)
+      },
       openCodexWorkspace: (...args) => owner.openCodexWorkspace(...args),
       createCodexWorkspace: (...args) => owner.createCodexWorkspace(...args),
       deleteCodexSession: (...args) => owner.deleteCodexSession(...args),
@@ -723,7 +783,7 @@ export class ClientModeRuntime {
     }
   }
 
-  async devices(signal?: AbortSignal): Promise<RemoteDeviceView[]> {
+  async devices(signal?: AbortSignal, includeShares = true): Promise<RemoteDeviceView[]> {
     signal = signal === undefined ? this.remoteLifetime.signal : AbortSignal.any([signal, this.remoteLifetime.signal])
     signal?.throwIfAborted()
     if (this.closed) throw new ClientModeError('CANCELLED', 'The Remote runtime is closed.')
@@ -760,6 +820,21 @@ export class ClientModeRuntime {
     }
     signal.throwIfAborted()
     this.assertHostAuthorizationForDeviceDiscovery()
+    if (includeShares) {
+      // Older Servers lack this optional directory. Never lose ordinary peers.
+      const grants = await this.receivedAgentShares(signal).catch(() => [])
+      const known = new Set(devices.map(device => device.deviceId))
+      for (const grant of grants) {
+        signal.throwIfAborted()
+        if (known.has(grant.hostDeviceId)) continue
+        known.add(grant.hostDeviceId)
+        const online = await this.server.discoverShareGateway(grant, signal).then(() => true, () => false)
+        devices.push({ deviceId: grant.hostDeviceId, name: grant.hostName, platform: 'unknown',
+          authorization: 'agent-share', grantId: grant.grantId, expiresAt: grant.expiresAt, online })
+      }
+      signal.throwIfAborted()
+      this.assertHostAuthorizationForDeviceDiscovery()
+    }
     return devices
   }
 
@@ -948,7 +1023,7 @@ export class ClientModeRuntime {
     }
     return { serverUrl: this.config.serverUrl, targetDeviceId: target.deviceId, targetName: target.name,
       generation: this.recoveryGeneration, workspace,
-      promptReceipts: this.codexHistoryCaches.get(target.deviceId)?.snapshotPromptReceipts?.() }
+      promptReceipts: this.codexViews.get(target.deviceId)?.history.snapshotPromptReceipts() }
   }
 
   prepareDesktopReloadSelection(selection: DesktopReloadSelection): void {
@@ -965,7 +1040,7 @@ export class ClientModeRuntime {
     const { targetDeviceId, workspace } = selection
     const signal = AbortSignal.timeout(30_000)
     if (workspace?.backend === 'codex') {
-      for (const receipt of selection.promptReceipts ?? []) this.codexHistoryCache(targetDeviceId).rememberPrompt(receipt)
+      for (const receipt of selection.promptReceipts ?? []) this.codexView(targetDeviceId).history.rememberPrompt(receipt)
       if (workspace.sessionId !== undefined) {
         this.codexOpenedSessions.set(JSON.stringify([targetDeviceId, workspace.workspaceId]), workspace.sessionId)
       }
@@ -990,7 +1065,7 @@ export class ClientModeRuntime {
 
   async listRemoteWorkspaces(targetDeviceId: string, signal?: AbortSignal): Promise<RemoteWorkspaceView[]> {
     const remote = await this.ensureConnected(targetDeviceId, signal)
-    return readRemoteWorkspaceBaseline(new RemoteTypertGateway(remote.client), signal)
+    return readRemoteWorkspaceBaseline(new RemoteTypertGateway(remote.client), signal, 'recent')
   }
 
   async discoverToolWebServices(targetDeviceId: string, signal: AbortSignal): Promise<{ ports: number[] }> {
@@ -1079,15 +1154,26 @@ export class ClientModeRuntime {
     }
   }
 
-  async openRemoteWorkspace(targetDeviceId: string, path: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    if (path.trim() === '') throw new ClientModeError('INVALID_MESSAGE', 'A remote working directory is required.')
+  async openRemoteWorkspace(targetDeviceId: string, path: string, signal?: AbortSignal, existingWorkspaceId?: string): Promise<Record<string, unknown>> {
+    if (existingWorkspaceId === undefined && path.trim() === '') throw new ClientModeError('INVALID_MESSAGE', 'A remote working directory is required.')
     const remote = await this.ensureConnected(targetDeviceId, signal)
     this.assertRemoteCompatible(remote)
-    const workspace = await new RemoteTypertGateway(remote.client).invoke({
-      namespace: 'workspace', method: 'create',
-      args: { request: { path } },
-      ...(signal === undefined ? {} : { signal }),
-    }) as { workspace: unknown; created: boolean }
+    const gateway = new RemoteTypertGateway(remote.client)
+    let workspace: { workspace: unknown; created: boolean }
+    if (existingWorkspaceId !== undefined) {
+      const rows = await readRemoteWorkspaceBaseline(gateway, signal)
+      const existing = rows.find(row => row.workspaceId === existingWorkspaceId)
+      if (existing === undefined) throw new ClientModeError('WORKSPACE_NOT_FOUND', 'The selected remote Workspace is no longer available.')
+      // The Host already owns this Workspace. Opening it is a read-only
+      // selection, not workspace/create with a client-provided directory.
+      workspace = { workspace: existing, created: false }
+    } else {
+      workspace = await gateway.invoke({
+        namespace: 'workspace', method: 'create',
+        args: { request: { path } },
+        ...(signal === undefined ? {} : { signal }),
+      }) as { workspace: unknown; created: boolean }
+    }
     this.assertRemoteCurrent(remote, signal)
     await this.closeCodexVirtual()
     this.assertRemoteCurrent(remote, signal)
@@ -1106,7 +1192,9 @@ export class ClientModeRuntime {
     if (!remote.features.codex) {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
     }
-    return discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal)
+    const workspaces = await discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), signal, 'recent')
+    this.codexViews.get(targetDeviceId)?.order.apply(workspaces)
+    return workspaces
   }
 
   async openCodexWorkspace(
@@ -1142,10 +1230,11 @@ export class ClientModeRuntime {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
     }
     this.assertLocalHarnessCarrierAvailable()
+    const view = this.codexView(remote.target.deviceId)
     const virtual = CodexVirtualHarness.remote(remote.client, {
       deviceId: remote.target.deviceId,
       name: remote.target.name,
-    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), this.codexHistoryCache(remote.target.deviceId))
+    }, harnessSessionGeneration(this.host?.localHarnessVersion?.()), this.remoteTypertGateway(remote), view.history, remote.features, view.order)
     try {
       const workspace = await virtual.selectWorkspace(workspaceId, signal)
       assertCurrent()
@@ -1156,9 +1245,10 @@ export class ClientModeRuntime {
       const selectionKey = JSON.stringify([remote.target.deviceId, workspaceId])
       const preferredSessionId = await virtual.preferredSessionId(signal, this.codexOpenedSessions.get(selectionKey))
       assertCurrent()
+      virtual.setCommandLocale(this.codexCommandLocale)
       this.codexVirtual = virtual
       this.codexVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId }
-      this.selectCodexTarget(virtual, remote)
+      this.selectVirtualTarget(virtual, remote)
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId,
@@ -1237,6 +1327,7 @@ export class ClientModeRuntime {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', `The selected Host does not provide ${backend} workspaces.`)
     }
     this.assertLocalHarnessCarrierAvailable()
+    const view = this.acpView(remote.target.deviceId, backend)
     const virtual = AcpVirtualHarness.remote(
       remote.client,
       {
@@ -1246,12 +1337,12 @@ export class ClientModeRuntime {
       backend,
       remoteAcpCapabilities(remote.features),
       this.remoteTypertGateway(remote),
-      this.acpHistoryCache(remote.target.deviceId, backend),
+      view.history, view.sessionOrders,
     )
     let workspace: AcpVirtualWorkspaceView
     try {
       try {
-        workspace = await virtual.selectWorkspace(workspaceId)
+        workspace = await virtual.selectWorkspace(workspaceId, signal)
       } catch {
         this.assertRemoteCurrent(remote, signal)
         throw new ClientModeError('WORKSPACE_NOT_FOUND', `The selected ${backend} workspace is no longer available.`)
@@ -1270,7 +1361,7 @@ export class ClientModeRuntime {
       this.cursorVirtual = virtual
       this.cursorVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId: workspace.workspaceId, backend }
       this.acpVirtualBackend = backend
-      this.selectCursorTarget(virtual, remote)
+      this.selectVirtualTarget(virtual, remote)
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId: workspace.workspaceId,
@@ -1299,6 +1390,7 @@ export class ClientModeRuntime {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', `The selected Host does not provide ${backend} workspaces.`)
     }
     this.assertLocalHarnessCarrierAvailable()
+    const view = this.acpView(remote.target.deviceId, backend)
     const virtual = AcpVirtualHarness.remote(
       remote.client,
       {
@@ -1308,10 +1400,10 @@ export class ClientModeRuntime {
       backend,
       remoteAcpCapabilities(remote.features),
       this.remoteTypertGateway(remote),
-      this.acpHistoryCache(remote.target.deviceId, backend),
+      view.history, view.sessionOrders,
     )
     try {
-      const workspace = await virtual.selectOrCreateWorkspace(trimmedPath)
+      const workspace = await virtual.selectOrCreateWorkspace(trimmedPath, undefined, signal)
       this.assertRemoteCurrent(remote, signal)
       await this.closeCodexVirtual()
       this.assertRemoteCurrent(remote, signal)
@@ -1320,7 +1412,7 @@ export class ClientModeRuntime {
       this.cursorVirtual = virtual
       this.cursorVirtualSelection = { targetDeviceId: remote.target.deviceId, workspaceId: workspace.workspaceId, backend }
       this.acpVirtualBackend = backend
-      this.selectCursorTarget(virtual, remote)
+      this.selectVirtualTarget(virtual, remote)
       this.pendingWorkspaceSelection = {
         targetDeviceId: remote.target.deviceId,
         workspaceId: workspace.workspaceId,
@@ -1399,37 +1491,39 @@ export class ClientModeRuntime {
     if (route === 'plugin.http' && this.status().backend !== 'harness') {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'Plugin HTTP requires a Harness workspace.')
     }
-    if (route === 'api/session/uploadFileBinary' && this.codexVirtual !== undefined) {
-      const virtual = this.codexVirtual
+    const virtual = this.codexVirtual ?? this.cursorVirtual
+    if (route === 'api/session/uploadFileBinary' && virtual !== undefined) {
       const request = record(body)
       const payload = record(request.payload)
-      const session = parseCodexSessionId(payload.sessionId)
+      const sessionId = payload.sessionId
       const data = typeof payload.data === 'string' ? payload.data : undefined
       const mode = remote.client.getStats().mode
-      const limit = workspaceUploadMaxBytes(mode, remote.features.memberRelayUpload)
-      if (session === undefined || data === undefined
+      const limit = workspaceUploadMaxBytes(mode, remote.features.memberRelayUpload, remote.features.maxUploadBytes)
+      if (typeof sessionId !== 'string' || (virtual === this.codexVirtual && !parseCodexSessionId(sessionId)) || data === undefined
         || (request.endpoint !== 'file' && request.endpoint !== 'image')) {
-        throw new ClientModeError('INVALID_MESSAGE', 'The CodeX upload is invalid.')
+        throw new ClientModeError('INVALID_MESSAGE', 'The remote upload is invalid.')
       }
       const checkSize = (oversized: boolean) => {
         if (!oversized) return
-        const size = limit === 1024 ** 3 ? '1 GiB' : `${limit / 1024 ** 2} MiB`
-        const tiers = mode === 'Relay' || mode === 'TURN'
-          ? ' Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.' : ''
-        throw new UploadSizeError(limit, mode === 'Relay' || mode === 'TURN', `The file exceeds the current upload limit of ${size}.${tiers}`)
+        const size = formatWorkspaceUploadBytes(limit)
+        const relay = (mode === 'Relay' || mode === 'TURN') && remote.features.maxUploadBytes === undefined
+        const tiers = relay
+          ? ' Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.'
+          : ''
+        throw new UploadSizeError(limit, relay, `The file exceeds the current upload limit of ${size}.${tiers}`)
       }
       checkSize(data.length > Math.ceil(limit / 3) * 4)
       const assertCurrent = () => {
         this.assertRemoteCurrent(remote, signal)
-        if (this.codexVirtual !== virtual) throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected CodeX workspace changed.')
+        if ((this.codexVirtual ?? this.cursorVirtual) !== virtual) throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected remote workspace changed.')
       }
       assertCurrent()
-      await virtual.assertDesktopUploadSession(session.sessionId, signal)
+      await virtual.assertDesktopUploadSession(sessionId, signal)
       assertCurrent()
       const bytes = Buffer.from(data, 'base64')
       checkSize(bytes.length > limit)
       if (bytes.toString('base64') !== data) {
-        throw new ClientModeError('INVALID_MESSAGE', 'The CodeX upload is invalid.')
+        throw new ClientModeError('INVALID_MESSAGE', 'The remote upload is invalid.')
       }
       const name = typeof payload.name === 'string' && payload.name.length > 0 ? payload.name : 'attachment'
       const receiptId = uuidV7()
@@ -1437,15 +1531,19 @@ export class ClientModeRuntime {
         const mediaType = payload.mediaType
         if (typeof mediaType !== 'string' || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mediaType)
           || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
-          throw new ClientModeError('INVALID_MESSAGE', 'The CodeX image is unsupported or exceeds the image limit.')
+          throw new ClientModeError('INVALID_MESSAGE', 'The remote image is unsupported or exceeds the image limit.')
         }
-        virtual.registerDesktopUpload(session.sessionId, receiptId, { type: 'image', mediaType, data })
-        const image = { attachmentId: receiptId, name, mediaType, bytes: bytes.length, ...imageDimensions(mediaType, data) }
-        return { status: 200, json: { ok: true, value: { receiptId, image } } }
+        const dimensions = codexImageDimensions(mediaType, data)
+        if (!dimensions) throw new ClientModeError('INVALID_MESSAGE', 'The remote image dimensions are invalid.')
+        virtual.registerDesktopUpload(sessionId, receiptId, { type: 'image', mediaType, data })
+        return { status: 200, json: { ok: true, value: {
+          receiptId, image: { attachmentId: receiptId, name, mediaType, bytes: bytes.length, ...dimensions },
+        } } }
       }
-      const uploaded = await uploadRemoteBuffer(remote.client, session.sessionId, name, bytes, signal, assertCurrent, remote.features)
+      if (!remote.features.workspaceUpload) throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The Host does not support workspace uploads.')
+      const uploaded = await uploadRemoteBuffer(remote.client, sessionId, name, bytes, signal, assertCurrent, remote.features)
       assertCurrent()
-      virtual.registerDesktopUpload(session.sessionId, receiptId, {
+      virtual.registerDesktopUpload(sessionId, receiptId, {
         type: 'text', text: `\nAttached workspace file: ${JSON.stringify(uploaded.path)}\n`,
       })
       return { status: 200, json: { ok: true, value: {
@@ -1472,17 +1570,7 @@ export class ClientModeRuntime {
     this.clientAuthRequired = false
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
     const gateway = this.remoteTypertGateway(remote)
-    const selected = {
-      invoke: async (request: Parameters<typeof gateway.invoke>[0]) => {
-        if (`${request.namespace}/${request.method}` !== 'session/prompt') return gateway.invoke(request)
-        const payload = await uploadLocalMentions({ args: request.args }, gateway, request.signal ?? new AbortController().signal)
-        return gateway.invoke({ ...request, args: (payload as { args: typeof request.args }).args })
-      },
-      dispatch: async (endpoint: string, payload: unknown, signal: AbortSignal) => gateway.dispatch(endpoint,
-        endpoint === 'session/prompt' ? await uploadLocalMentions(payload, gateway, signal) : payload, signal),
-      open: (endpoint: string, payload: unknown, signal: AbortSignal) => gateway.open(endpoint, payload, signal),
-    }
-    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(selected), undefined, target)
+    this.gatewaySwitch.selectRemote(withLocalMentions(hasWorkspaceLocation(remote.harnessVersion) ? gateway : legacyDesktopTarget(gateway)), undefined, target)
     this.recoverable = remote
   }
 
@@ -1514,54 +1602,56 @@ export class ClientModeRuntime {
     return cache
   }
 
-  private codexHistoryCache(deviceId: string): CodexSessionHistoryCache {
-    let cache = this.codexHistoryCaches.get(deviceId)
-    if (cache === undefined) {
-      cache = new CodexSessionHistoryCache()
-    } else {
-      this.codexHistoryCaches.delete(deviceId)
-    }
-    this.codexHistoryCaches.set(deviceId, cache)
-    while (this.codexHistoryCaches.size > 16) {
-      const oldest = this.codexHistoryCaches.keys().next().value
+  private codexView(deviceId: string) {
+    const view = this.codexViews.get(deviceId) ?? { history: new CodexSessionHistoryCache(), order: new CodexManualOrder() }
+    this.codexViews.delete(deviceId)
+    this.codexViews.set(deviceId, view)
+    while (this.codexViews.size > 16) {
+      const oldest = this.codexViews.keys().next().value
       if (oldest === undefined) break
-      this.codexHistoryCaches.get(oldest)?.clear()
-      this.codexHistoryCaches.delete(oldest)
+      this.codexViews.get(oldest)?.history.clear()
+      this.codexViews.delete(oldest)
     }
-    return cache
+    return view
   }
 
-  private acpHistoryCache(deviceId: string, backend: string): AcpSessionHistoryCache {
-    const key = `${deviceId}:${backend}`
-    let cache = this.acpHistoryCaches.get(key)
-    if (cache === undefined) {
-      cache = new AcpSessionHistoryCache()
-    } else {
-      this.acpHistoryCaches.delete(key)
-    }
-    this.acpHistoryCaches.set(key, cache)
-    while (this.acpHistoryCaches.size > 32) {
-      const oldest = this.acpHistoryCaches.keys().next().value
+  private acpView(deviceId: string, backend: string) {
+    const key = JSON.stringify([deviceId, backend])
+    const view = this.acpViews.get(key) ?? { history: new AcpSessionHistoryCache(), sessionOrders: new Map<string, string[]>() }
+    this.acpViews.delete(key)
+    this.acpViews.set(key, view)
+    while (this.acpViews.size > 32) {
+      const oldest = this.acpViews.keys().next().value
       if (oldest === undefined) break
-      this.acpHistoryCaches.get(oldest)?.clear()
-      this.acpHistoryCaches.delete(oldest)
+      this.acpViews.get(oldest)?.history.clear()
+      this.acpViews.delete(oldest)
     }
-    return cache
+    return view
   }
 
   private clearHistoryCaches(): void {
     for (const cache of this.remoteHistoryCaches.values()) cache.clear()
-    for (const cache of this.codexHistoryCaches.values()) cache.clear()
-    for (const cache of this.acpHistoryCaches.values()) cache.clear()
+    for (const view of this.codexViews.values()) view.history.clear()
+    for (const view of this.acpViews.values()) view.history.clear()
     this.remoteHistoryCaches.clear()
-    this.codexHistoryCaches.clear()
-    this.acpHistoryCaches.clear()
+    this.codexViews.clear()
+    this.acpViews.clear()
   }
 
-  private selectCodexTarget(virtual: CodexVirtualHarness, remote: ConnectedRemote): void {
-    this.recoverable = remote
+  private selectVirtualTarget(virtual: CodexVirtualHarness | AcpVirtualHarness, remote: ConnectedRemote): void {
+    this.recoverable = virtual === this.codexVirtual ? remote : undefined
     const target = { deviceId: remote.target.deviceId, name: remote.target.name }
-    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(virtual), undefined, target)
+    const selected = withLocalMentions(legacyDesktopTarget(virtual), {
+      remote,
+      resolveRoot: (sessionId, signal) => virtual.assertDesktopUploadSession(sessionId, signal),
+      assertCurrent: () => {
+        this.assertRemoteCurrent(remote)
+        if ((this.codexVirtual ?? this.cursorVirtual) !== virtual) {
+          throw new ClientModeError('REMOTE_NOT_CONNECTED', 'The selected remote workspace changed.')
+        }
+      },
+    })
+    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(selected), undefined, target)
   }
 
   private async closeCodexVirtual(invalidatePending = true): Promise<void> {
@@ -1601,12 +1691,6 @@ export class ClientModeRuntime {
       }
     }
     await virtual?.close()
-  }
-
-  private selectCursorTarget(virtual: AcpVirtualHarness, remote: ConnectedRemote): void {
-    this.recoverable = undefined
-    const target = { deviceId: remote.target.deviceId, name: remote.target.name }
-    this.gatewaySwitch.selectRemote(withWorkspaceEnvironments(virtual), undefined, target)
   }
 
   private assertRemoteCompatible(remote: ConnectedRemote): void {
@@ -1766,7 +1850,7 @@ export class ClientModeRuntime {
     const codexSelection = this.codexVirtualSelection
     this.recoveringCodexSelection = recover ? codexSelection : undefined
     // A fresh carrier must reconcile any turns that advanced while detached.
-    this.codexHistoryCaches.get(remote.target.deviceId)?.clear()
+    this.codexViews.get(remote.target.deviceId)?.history.clear()
     this.recoverable = undefined
     this.connected = undefined
     this.attentionFollow.stop()

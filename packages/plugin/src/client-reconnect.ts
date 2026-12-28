@@ -1,4 +1,5 @@
 import type { RemoteClientCore } from '@ds-harness-remote/client-core'
+import { reconnectDelay } from './reconnect-delay.js'
 import type { ResolvedConfig } from './config.js'
 
 /** Retry only carrier establishment, never an RPC or an outgoing user action. */
@@ -26,12 +27,12 @@ export class ClientReconnect {
   }
 
   private async run(connect: (signal: AbortSignal) => Promise<void>, pending: AbortController, preferPrivateTurn: boolean): Promise<void> {
-    // A dedicated LAN relay gets one prompt recovery attempt. Repeated
-    // failures use the normal full-jitter window.
-    let delayCap = preferPrivateTurn ? 1_000 : this.config.maxDelayMs
+    let attempt = 0
     while (!pending.signal.aborted) {
-      const delay = Math.random() * delayCap
-      delayCap = this.config.maxDelayMs
+      const delay = preferPrivateTurn
+        ? Math.random() * (attempt === 0 ? Math.min(1_000, this.config.maxDelayMs) : this.config.maxDelayMs)
+        : reconnectDelay(this.config, attempt)
+      attempt = Math.min(attempt + 1, 30)
       await new Promise<void>(resolve => {
         const finish = () => {
           clearTimeout(timer)

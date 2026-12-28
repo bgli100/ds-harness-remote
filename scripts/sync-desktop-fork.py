@@ -11,9 +11,13 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
-BUNDLES = {
-    "packages/plugin/dist/client.github.js": "client.js",
-    "packages/plugin/dist/index.js": "index.js",
+RELEASE_FILES = {
+    "packages/plugin/package.json": "package.json",
+    "packages/plugin/dsh-plugin.json": "dsh-plugin.json",
+    "packages/plugin/cordis.patch.yml": "cordis.patch.yml",
+    "packages/plugin/public.d.ts": "public.d.ts",
+    "packages/plugin/dist/client.github.js": "dist/client.js",
+    "packages/plugin/dist/index.js": "dist/index.js",
 }
 
 
@@ -29,7 +33,7 @@ def blob_id(data):
 
 
 def matches(destination, assets):
-    for name in BUNDLES.values():
+    for name in RELEASE_FILES.values():
         path = destination / name
         if not path.is_file() or blob_id(path.read_bytes()) != assets.get(name):
             return False
@@ -41,11 +45,12 @@ def synchronize(config):
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("repository must be a GitHub owner/repository")
     branch = quote(config["branch"], safe="/")
-    destination = Path(config["destination"])
+    bundle_dir = Path(config["destination"])
+    destination = bundle_dir.parent
     cache = Path(config["cache"])
-    if not destination.is_absolute() or not cache.is_absolute():
+    if not bundle_dir.is_absolute() or not cache.is_absolute():
         raise ValueError("destination and cache must be absolute paths")
-    if not (destination / "desktop-hot-reload").is_file():
+    if not (bundle_dir / "desktop-hot-reload").is_file():
         raise ValueError("destination must contain the Desktop opt-in marker")
 
     base = f"https://api.github.com/repos/{repository}"
@@ -60,23 +65,24 @@ def synchronize(config):
             return
 
     tree = json.loads(read_github(f"{base}/git/trees/{commit}?recursive=1"))
-    assets = {BUNDLES[item["path"]]: item["sha"] for item in tree["tree"]
-              if item["type"] == "blob" and item["path"] in BUNDLES}
-    if len(assets) != len(BUNDLES):
-        raise ValueError("The release tree does not contain both Desktop bundles")
+    assets = {RELEASE_FILES[item["path"]]: item["sha"] for item in tree["tree"]
+              if item["type"] == "blob" and item["path"] in RELEASE_FILES}
+    if len(assets) != len(RELEASE_FILES):
+        raise ValueError("The release tree does not contain all Desktop release files")
 
     if not matches(destination, assets):
-        # Download and verify both files before changing the installation.
+        # Download and verify the release before changing the installation.
         # Replace the Node bundle last so its watcher sees the finished update.
-        with tempfile.TemporaryDirectory(prefix=".desktop-fork-", dir=destination) as tmp:
-            for source, name in BUNDLES.items():
+        with tempfile.TemporaryDirectory(prefix=".desktop-fork-", dir=bundle_dir) as tmp:
+            for source, name in RELEASE_FILES.items():
                 data = read_github(f"{base}/contents/{source}?ref={commit}", "application/vnd.github.raw+json")
                 if blob_id(data) != assets[name]:
                     raise ValueError(f"GitHub content did not match the release tree: {name}")
                 target = Path(tmp) / name
+                target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
                 target.chmod(0o644)
-            for name in BUNDLES.values():
+            for name in RELEASE_FILES.values():
                 (Path(tmp) / name).replace(destination / name)
         print(f"Installed Desktop release {commit[:12]}")
     with tempfile.NamedTemporaryFile(mode="w", dir=cache, delete=False, encoding="utf-8") as staged:

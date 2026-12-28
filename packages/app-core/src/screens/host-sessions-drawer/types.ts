@@ -1,5 +1,5 @@
 import type { MutableRefObject, RefObject } from 'react'
-import type { View } from 'react-native'
+import type { Animated, View } from 'react-native'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import type { strings } from '../../locales/i18n'
 import type { StoreGate } from '../../lib/gated-store'
@@ -43,6 +43,23 @@ export const HARNESS_OPTIONS: HarnessOption[] = [
   { value: 'pi', name: 'Pi' },
 ]
 
+export interface OverlayDrawerMotionController {
+  /** Normalized progress in [0, 1] (0 = closed, 1 = open). */
+  progress: Animated.Value
+  getProgress: () => number
+  setProgress: (next: number) => void
+  stopAnimation: () => void
+  animateTo: (
+    toValue: number,
+    options: { duration: number; easing?: (value: number) => number },
+    onComplete?: (finished: boolean) => void,
+  ) => number
+  currentAnimSeq: () => number
+  markOpenTransitionActive: () => void
+  claimOpenTransition: () => boolean
+  clearOpenTransitionActive: () => void
+}
+
 export interface HostSessionsDrawerProps {
   onClose: () => void
   onOpenWorkspaces?: () => void
@@ -61,6 +78,8 @@ export interface HostSessionsDrawerProps {
   onSelectBot?: (botId: string) => void
   inline?: boolean
   open?: boolean
+  /** 宿主页面是否处于顶层活跃状态（被设置/浮层覆盖时为 false，用于暂停行内循环动画）。 */
+  active?: boolean
   errorBannerVisible?: boolean
   /** 冷启动停留在侧边栏且尚未选择任何页面时，禁止手势/返回键把侧边栏划走。 */
   dismissible?: boolean
@@ -78,6 +97,10 @@ export interface HostSessionsDrawerProps {
    * 退化为纯 scrim）。inline 分栏模式没有背景层，应传 undefined。
    */
   backdropBlurTarget?: RefObject<View | null>
+  /** Shared native-driver drawer motion controller so chat pane and drawer move in lockstep. */
+  motionController?: OverlayDrawerMotionController
+  /** True while an interactive open drag or its snap/settle animation is in flight. */
+  draggingOpen?: boolean
 }
 
 export type DrawerStyles = ReturnType<typeof createStyles>
@@ -98,6 +121,9 @@ export interface RenameTarget {
 }
 
 export interface HostSessionsDrawerBodyProps {
+  visible: boolean
+  /** 抽屉实际处于前台且未被上层页面或关闭动画遮挡时为 true，用于驱动行内循环动画。 */
+  animateVisible?: boolean
   inline: boolean
   hasBottomInset: boolean
   errorBannerVisible: boolean

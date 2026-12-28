@@ -68,7 +68,7 @@ function imageContentBlock(block: JsonRecord, attachmentSeed: string, index: num
   if (!isImageContent(block)) return undefined
   const image = parseImageBlock(block)
   if (image === undefined) return undefined
-  const dimensions = imageDimensions(image.mediaType, image.data)
+  const dimensions = codexImageDimensions(image.mediaType, image.data) ?? { width: 1, height: 1 }
   const name = string(block.name)
   const attachment = {
     attachmentId: `${CODEX_IMAGE_ATTACHMENT_PREFIX}${hashString(`${attachmentSeed}:${index}`)}:${index}`,
@@ -138,9 +138,9 @@ function base64ByteLength(value: string): number {
   return Math.max(1, Math.floor(value.length * 3 / 4) - padding)
 }
 
-export function imageDimensions(mediaType: string, data: string): { width: number; height: number } {
+export function codexImageDimensions(mediaType: string, data: string): { width: number; height: number } | undefined {
   const bytes = base64PrefixBytes(data, 256 * 1024)
-  const parsed = mediaType === 'image/png'
+  return mediaType === 'image/png'
     ? pngDimensions(bytes)
     : mediaType === 'image/jpeg'
       ? jpegDimensions(bytes)
@@ -149,7 +149,6 @@ export function imageDimensions(mediaType: string, data: string): { width: numbe
         : mediaType === 'image/webp'
           ? webpDimensions(bytes)
           : undefined
-  return parsed ?? { width: 1, height: 1 }
 }
 
 function pngDimensions(bytes: Uint8Array): { width: number; height: number } | undefined {
