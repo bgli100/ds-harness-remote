@@ -723,6 +723,37 @@ describe('CodexVirtualHarness', () => {
     } finally { await target.close() }
   })
 
+  it('refreshes an unknown permission after a live subscription opens', async () => {
+    const client = fakeCodex()
+    const request = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method, params, signal) => {
+      if (method === 'thread/resume' && params?.restoreLastConfirmed === true) {
+        expect(client.subscribe).toHaveBeenCalled()
+        return { thread: { id: 'thr_1' }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } }
+      }
+      const response = await request(method, params, signal)
+      return method === 'dsh/sessionHistory' ? { ...response, permissionPreset: null } : response
+    })
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const controller = new AbortController()
+    const signal = controller.signal
+    const sessionId = 'codex:thr_1'
+    try {
+      const history = await target.dispatch('session/history', { args: { request: { sessionId } } }, signal)
+      expect(history).toMatchObject({ value: { projections: { values: { permissions: { currentValue: 'Host settings (not reported)' } } } } })
+      expect(client.request.mock.calls.some(([method]) => method === 'thread/resume')).toBe(false)
+      const source = await target.open('session/follow', { args: { request: { address: { kind: 'session', sessionId } } } }, signal)
+      const stream = source[Symbol.asyncIterator]()
+      expect((await stream.next()).value.type).toBe('snapshot')
+      await vi.waitFor(async () => {
+        expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({
+          value: { items: [{ sessionId, projections: { values: { permissions: { currentValue: 'danger-full-access' } } } }] },
+        })
+      })
+      await stream.return?.()
+    } finally { controller.abort(); await target.close() }
+  })
+
   it('restores an unloaded thread only on follow and never supplies a cached preset to a turn', async () => {
     const client = fakeCodex()
     const request = client.request.getMockImplementation()!

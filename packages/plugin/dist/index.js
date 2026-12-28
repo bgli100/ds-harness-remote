@@ -94622,7 +94622,7 @@ var CodexLiveProjection = class {
     follow.close = async () => {
       subscription.abort();
     };
-    const liveReady = this.openLiveFollow(follow, followSignal);
+    const liveReady = this.openLiveFollow(follow, followSignal, page.permissionPreset === null && hint === void 0);
     void liveReady.catch(() => void 0);
     this.context.rememberOpenedSession(sessionId);
     const follows = this.context.follows;
@@ -94641,7 +94641,7 @@ var CodexLiveProjection = class {
       }
     };
   }
-  async openLiveFollow(follow, signal) {
+  async openLiveFollow(follow, signal, refreshPermissions) {
     let streamClosedBeforeReady = false;
     let lastFrameAt = Date.now();
     let stopStatusChecks = () => {
@@ -94682,6 +94682,15 @@ var CodexLiveProjection = class {
         return stream.close();
       };
       if (follow.activeTurnId !== void 0 || follow.sessionGeneration === "v3") void this.checkThreadActivity(follow, signal);
+      if (refreshPermissions && this.context.permissionSelection(follow.sessionId) === void 0) {
+        void this.context.client.request("thread/resume", { threadId: follow.threadId, restoreLastConfirmed: true }, signal).then((result) => {
+          if (signal.aborted || this.context.closed || !this.context.follows.has(follow) || this.context.permissionSelection(follow.sessionId) !== void 0) return;
+          const confirmed = codexPermissionPresetFromResponse(result);
+          if (confirmed === void 0) return;
+          this.context.invalidateThreadHistory?.(follow.threadId);
+          this.context.setPermissionSelection(follow.sessionId, confirmed);
+        }).catch(() => void 0);
+      }
       if (follow.goalActive) this.context.emitRemoteEvent("api-session/status", [follow.sessionId, true]);
       void this.context.refreshAndPublishWorkspaces().catch(() => void 0);
     } catch (error62) {
@@ -121488,7 +121497,17 @@ async function handleThreadResume(ctx, connectionId, params, assertCurrent, diag
     const snapshot2 = ctx.getPermissionSnapshot(threadId);
     const preset = snapshot2.lastConfirmedPermissionPreset;
     const status2 = allowedThread.thread.status;
-    if (snapshot2.permissionPreset !== null || !preset || !isRecord16(status2) || status2.type !== "notLoaded" || ctx.threadLifecycle.isActive(threadId) || ctx.getThreadGoalActive(threadId) || ctx.approvalsAndTurns.getTurnOwner(threadId) || ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+    if (snapshot2.permissionPreset !== null || !isRecord16(status2)) return { thread: allowedThread.thread };
+    if (!preset && (status2.type === "active" || status2.type === "idle" && ctx.hasSubscriber(threadId)) && !ctx.threadLifecycle.isReleasing(threadId)) {
+      const result3 = await ctx.callUpstream("thread/resume", { threadId, excludeTurns: true });
+      assertCurrent();
+      if (extractThread(result3)?.id !== threadId) throw new RpcError("CODEX_INVALID_RESPONSE", "Unexpected resumed thread.");
+      await ctx.workspaceAuthority.assertResultThreadAllowed(result3);
+      assertCurrent();
+      ctx.rememberPermission(threadId, result3);
+      return result3;
+    }
+    if (!preset || status2.type !== "notLoaded" || ctx.threadLifecycle.isActive(threadId) || ctx.getThreadGoalActive(threadId) || ctx.approvalsAndTurns.getTurnOwner(threadId) || ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
       return { thread: allowedThread.thread };
     }
     const result2 = await ctx.callUpstream("thread/resume", {
@@ -122851,10 +122870,12 @@ var CodexRemoteDomain = class {
   rememberPermission(threadId, value) {
     const preset = codexPermissionPresetFromResponse(value);
     if (preset === void 0) {
-      this.permissionPresets.delete(threadId);
-      if (isRecord16(value)) {
+      if (value === void 0) {
+        this.permissionPresets.delete(threadId);
+      } else if (isRecord16(value)) {
         const settings = isRecord16(value.threadSettings) ? value.threadSettings : value;
         if (settings.approvalPolicy !== void 0 && (settings.sandboxPolicy ?? settings.sandbox) !== void 0) {
+          this.permissionPresets.delete(threadId);
           this.lastConfirmedPresets.delete(threadId);
         }
       }
@@ -145403,6 +145424,13 @@ var HiveHost = class {
           history2 = await this.codexHistory(sessionId, target3.cwd, 100, maxGoCodexHistoryPages);
           if (forRoom && history2.activeTurnId) throw new Error("busy");
           result = await this.peer.call(observe ? { method: "thread/read", params: { threadId: sessionId, includeTurns: false } } : { method: "thread/resume", params: { threadId: sessionId } });
+          if (observe && history2.activeTurnId && !history2.permissionMode && !confirmedCodexMode(result)) {
+            const refreshed = await this.peer.call({ method: "thread/resume", params: {
+              threadId: sessionId,
+              restoreLastConfirmed: true
+            } }).catch(() => void 0);
+            if (confirmedCodexMode(refreshed)) result = refreshed;
+          }
         }
       } else if (agent.id === "dsh") {
         const created = await createDsh(this.dsh, target3.cwd, this.lifetime.signal);

@@ -976,6 +976,12 @@ export class HiveHost {
           result = await this.peer.call(observe
             ? { method: 'thread/read', params: { threadId: sessionId, includeTurns: false } }
             : { method: 'thread/resume', params: { threadId: sessionId } })
+          if (observe && history.activeTurnId && !history.permissionMode && !confirmedCodexMode(result)) {
+            const refreshed = await this.peer.call({ method: 'thread/resume', params: {
+              threadId: sessionId, restoreLastConfirmed: true,
+            } }).catch(() => undefined)
+            if (confirmedCodexMode(refreshed)) result = refreshed
+          }
         }
       } else if (agent.id === 'dsh') {
         const created = await createDsh(this.dsh!, target.cwd, this.lifetime.signal)

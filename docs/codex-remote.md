@@ -154,7 +154,8 @@ Project create、Thread create、rename、archive、restore、prompt、interrupt
 
 Host 仅将 Codex 已确认的当前权限作为 Thread 的生效设置。显式切换需上游确认，并同步给观察者。
 普通发送和 fork 不重放客户端缓存的 preset，PC 新建 Codex 会话默认使用 YOLO（`danger-full-access`），可在会话权限菜单切换。仅查看历史或文件不会恢复会话。
-桌面 Remote 和移动端打开对话时，若当前权限未知且有上次确认记录，可以请求 Host 恢复已卸载的 Thread。
+桌面 Remote 和移动端显式打开对话时，可以重新读取已加载 Thread 的实际权限，读取时沿用 Codex 当前设置。
+若当前权限未知且有上次确认记录，可以请求 Host 恢复已卸载的 Thread。
 Host 按 Thread 保存最多 256 条内存记录，App Server 重置后清空。恢复完全访问会取消后续命令的逐次审批。
 以 Codex 实际返回的权限为准，未确认时仍显示 Host 设置，不强制改写已加载线程的策略。
 

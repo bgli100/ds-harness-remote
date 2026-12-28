@@ -262,7 +262,7 @@ export class CodexLiveProjection {
     follow.close = async () => { subscription.abort() }
     // History and permissions are already available. A delayed live open
     // must not leave the native Session stuck before its first snapshot.
-    const liveReady = this.openLiveFollow(follow, followSignal)
+    const liveReady = this.openLiveFollow(follow, followSignal, page.permissionPreset === null && hint === undefined)
     void liveReady.catch(() => undefined)
     this.context.rememberOpenedSession(sessionId)
     const follows = this.context.follows
@@ -282,7 +282,7 @@ export class CodexLiveProjection {
     }
   }
 
-  private async openLiveFollow(follow: FollowState, signal: AbortSignal): Promise<void> {
+  private async openLiveFollow(follow: FollowState, signal: AbortSignal, refreshPermissions: boolean): Promise<void> {
     let streamClosedBeforeReady = false
     let lastFrameAt = Date.now()
     let stopStatusChecks = () => {}
@@ -320,6 +320,17 @@ export class CodexLiveProjection {
         return stream.close()
       }
       if (follow.activeTurnId !== undefined || follow.sessionGeneration === 'v3') void this.checkThreadActivity(follow, signal)
+      if (refreshPermissions && this.context.permissionSelection(follow.sessionId) === undefined) {
+        void this.context.client.request('thread/resume', { threadId: follow.threadId, restoreLastConfirmed: true }, signal)
+          .then(result => {
+            if (signal.aborted || this.context.closed || !this.context.follows.has(follow)
+              || this.context.permissionSelection(follow.sessionId) !== undefined) return
+            const confirmed = codexPermissionPresetFromResponse(result)
+            if (confirmed === undefined) return
+            this.context.invalidateThreadHistory?.(follow.threadId)
+            this.context.setPermissionSelection(follow.sessionId, confirmed)
+          }).catch(() => undefined)
+      }
       if (follow.goalActive) this.context.emitRemoteEvent('api-session/status', [follow.sessionId, true])
       void this.context.refreshAndPublishWorkspaces().catch(() => undefined)
     } catch (error) {

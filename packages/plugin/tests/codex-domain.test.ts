@@ -796,6 +796,37 @@ describe('CodexRemoteDomain', () => {
     } finally { await domain.close() }
   })
 
+  it('learns a loaded thread policy on explicit open and retains it through metadata-only responses', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const threadId = 'allowed-thread'
+    const thread = { id: threadId, cwd: root, status: { type: 'active' } }
+    const upstream = app.call.bind(app)
+    const resume = vi.fn(async (_params: unknown): Promise<unknown> => ({
+      thread, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' },
+    }))
+    vi.spyOn(app, 'call').mockImplementation(async (method, params) => {
+      if (method === 'thread/read') return { thread }
+      if (method === 'thread/resume') return resume(params)
+      return upstream(method, params)
+    })
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const peer = domain.createPeer({ connectionId: 'desktop', peerDeviceId: 'device' }, async () => {})!
+    const history = { method: 'dsh/sessionHistory', params: { threadId } }
+    try {
+      await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null })
+      expect(resume).not.toHaveBeenCalled()
+
+      await peer.call({ method: 'thread/resume', params: { threadId, restoreLastConfirmed: true } })
+      expect(resume).toHaveBeenCalledOnce()
+      expect(resume).toHaveBeenCalledWith({ threadId, excludeTurns: true })
+      resume.mockResolvedValueOnce({ thread })
+      await peer.call({ method: 'thread/resume', params: { threadId } })
+      await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: 'danger-full-access' })
+    } finally { await domain.close() }
+  })
+
   it('confirms permission changes and fails closed on rejected updates', async () => {
     await runScenarios(
       [

@@ -883,10 +883,12 @@ export class CodexRemoteDomain {
   private rememberPermission(threadId: string, value: unknown): void {
     const preset = codexPermissionPresetFromResponse(value)
     if (preset === undefined) {
-      this.permissionPresets.delete(threadId)
-      if (isRecord(value)) {
+      if (value === undefined) {
+        this.permissionPresets.delete(threadId)
+      } else if (isRecord(value)) {
         const settings = isRecord(value.threadSettings) ? value.threadSettings : value
         if (settings.approvalPolicy !== undefined && (settings.sandboxPolicy ?? settings.sandbox) !== undefined) {
+          this.permissionPresets.delete(threadId)
           this.lastConfirmedPresets.delete(threadId)
         }
       }

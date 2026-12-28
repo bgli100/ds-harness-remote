@@ -32,6 +32,7 @@
 ## Test Policy
 
 - 预算聚焦协议、加密/身份/重放、鉴权/锁/迁移、fail-closed/allowlist/异步压缩与传输状态机；禁纯展示 UI、文案或源码字符串匹配单测，多变体用 `scripts/test-scenarios.mjs` 矩阵。
+- 插件修改沿用 [DSH Remote 跨端回归](docs/dsh-remote-regression.zh.md)。运行插件自动化套件，按影响范围执行矩阵中的真实 Host、PC 和 DSH Go 检查，记录三个端点的实际结果。
 
 ## 修改前必读文档
 

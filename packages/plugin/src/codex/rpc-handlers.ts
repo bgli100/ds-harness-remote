@@ -499,7 +499,19 @@ async function handleThreadResume(
     const snapshot = ctx.getPermissionSnapshot(threadId)
     const preset = snapshot.lastConfirmedPermissionPreset
     const status = allowedThread.thread.status
-    if (snapshot.permissionPreset !== null || !preset || !isRecord(status) || status.type !== 'notLoaded'
+    if (snapshot.permissionPreset !== null || !isRecord(status)) return { thread: allowedThread.thread }
+    if (!preset && (status.type === 'active' || (status.type === 'idle' && ctx.hasSubscriber(threadId)))
+      && !ctx.threadLifecycle.isReleasing(threadId)) {
+      // An explicit open can rejoin a loaded thread without applying overrides.
+      const result = await ctx.callUpstream('thread/resume', { threadId, excludeTurns: true })
+      assertCurrent()
+      if (extractThread(result)?.id !== threadId) throw new RpcError('CODEX_INVALID_RESPONSE', 'Unexpected resumed thread.')
+      await ctx.workspaceAuthority.assertResultThreadAllowed(result)
+      assertCurrent()
+      ctx.rememberPermission(threadId, result)
+      return result
+    }
+    if (!preset || status.type !== 'notLoaded'
       || ctx.threadLifecycle.isActive(threadId) || ctx.getThreadGoalActive(threadId)
       || ctx.approvalsAndTurns.getTurnOwner(threadId) || ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
       return { thread: allowedThread.thread }
