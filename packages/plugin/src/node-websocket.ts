@@ -1,6 +1,7 @@
 import { Agent as HttpAgent } from 'node:http'
 import { Agent as HttpsAgent } from 'node:https'
 import WebSocket from 'ws'
+import { serverRouteAgent } from './server-tls-route.js'
 
 /**
  * Host control / Relay data sockets for the Plugin Host process (#353).
@@ -16,11 +17,13 @@ import WebSocket from 'ws'
  * for this fix and needs its own justification and coverage if required later.
  */
 export function createNodeWebSocket(url: string): WebSocket {
-  const secure = new URL(url).protocol === 'wss:'
+  const target = new URL(url)
+  const secure = target.protocol === 'wss:'
   const proxy = secure
     ? process.env.https_proxy ?? process.env.HTTPS_PROXY
     : process.env.http_proxy ?? process.env.HTTP_PROXY
   const Agent = secure ? HttpsAgent : HttpAgent
-  const agent = proxy ? new Agent({ proxyEnv: process.env }) : undefined
+  const route = target.pathname === '/ws/v1/connect' ? serverRouteAgent(target) : undefined
+  const agent = route ?? (proxy ? new Agent({ proxyEnv: process.env }) : undefined)
   return new WebSocket(url, { perMessageDeflate: false, agent })
 }

@@ -1,0 +1,5 @@
+{
+  "origin": "https://remote.example.com",
+  "address": "<private-relay-ipv4>",
+  "port": 13443
+}

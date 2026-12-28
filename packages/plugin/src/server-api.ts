@@ -13,6 +13,7 @@ import { uuidV7 } from './ids.js'
 import { normalizeServerUrl } from './config.js'
 import { SafeCodedError } from './safe-error.js'
 import { PLUGIN_VERSION } from './version.js'
+import { requestServerOverRoute, serverRouteAgent } from './server-tls-route.js'
 
 interface ErrorEnvelope {
   error: { code: string; message: string; retryable: boolean }
@@ -671,7 +672,7 @@ export class HostServerApi {
             if (allowRecoveredRotation) return this.rotateCredentials(identity, latest, epoch, false)
           }
         }
-        throw new ServerApiError(error.code, error.message, error.retryable, error.status, 'credential_refresh', error.reason)
+        throw new ServerApiError(error.code, error.message, error.retryable, error.status, 'credential_refresh', error.reason, error.networkCode)
       }
       throw error
     }
@@ -765,7 +766,7 @@ export class HostServerApi {
           (['METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED'].includes(error.code) ||
            error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) return undefined
       if (error instanceof ServerApiError && error.phase === undefined) {
-        throw new ServerApiError(error.code, error.message, error.retryable, error.status, 'gateway_discovery', error.reason)
+        throw new ServerApiError(error.code, error.message, error.retryable, error.status, 'gateway_discovery', error.reason, error.networkCode)
       }
       throw error
     }
@@ -956,7 +957,8 @@ export class HostServerApi {
     ])
     try {
       signal.throwIfAborted()
-      const response = await this.fetchImplementation(`${baseUrl}${path}`, {
+      const target = `${baseUrl}${path}`
+      const requestInit = {
         ...init,
         signal,
         headers: {
@@ -965,7 +967,12 @@ export class HostServerApi {
           ...(accessToken === undefined ? {} : { Authorization: `Bearer ${accessToken}` }),
           ...init.headers,
         },
-      })
+      }
+      const url = this.fetchImplementation === fetch ? new URL(target) : undefined
+      const agent = url === undefined ? undefined : serverRouteAgent(url)
+      const response = url !== undefined && agent !== undefined
+        ? await requestServerOverRoute(url, requestInit, agent)
+        : await this.fetchImplementation(target, requestInit)
       const body = await parseBody(response)
       signal.throwIfAborted()
       if (!response.ok) {
@@ -989,7 +996,8 @@ export class HostServerApi {
     } catch (error) {
       if (this.lifetime.signal.aborted) throw this.lifetime.signal.reason
       if (error instanceof ServerApiError) throw error
-      throw new ServerApiError('CONNECTION_FAILED', 'Server request failed.', true, undefined, undefined, controller.signal.aborted ? 'timeout' : 'network_error')
+      throw new ServerApiError('CONNECTION_FAILED', 'Server request failed.', true, undefined, undefined,
+        controller.signal.aborted ? 'timeout' : 'network_error', requestNetworkCode(error))
     } finally {
       clearTimeout(timer)
     }
@@ -1062,7 +1070,14 @@ export class ServerApiError extends SafeCodedError {
     readonly status?: number,
     readonly phase?: 'credential_lookup' | 'credential_refresh' | 'gateway_discovery',
     readonly reason?: CredentialLookupFailure | 'refresh_token_expired' | 'http_error' | 'invalid_json' | 'invalid_error_envelope' | 'timeout' | 'network_error',
+    readonly networkCode?: string,
   ) { super(code, message) }
+}
+
+function requestNetworkCode(error: unknown): string | undefined {
+  const value = error as { code?: unknown; cause?: { code?: unknown } } | undefined
+  const code = value?.cause?.code ?? value?.code
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{2,63}$/.test(code) ? code : undefined
 }
 
 export interface AccountVerification {

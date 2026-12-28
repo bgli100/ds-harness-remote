@@ -517,7 +517,7 @@ export class ClientModeRuntime {
       devices: () => owner.devices().catch(error => {
         if (!owner.closed) owner.logger.warn('Remote Host discovery failed', {
           code: safeErrorCode(error),
-          ...(error instanceof ServerApiError ? { status: error.status, phase: error.phase, reason: error.reason } : {}),
+          ...(error instanceof ServerApiError ? { status: error.status, phase: error.phase, reason: error.reason, networkCode: error.networkCode } : {}),
         })
         throw error
       }),

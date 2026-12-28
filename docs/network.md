@@ -74,6 +74,11 @@ Client 与 Host 通过 HTTPS 完成：
 该白名单只放宽 HTTP origin 检查，HTTPS 不受影响。文件中的显式配置优先于环境变量，
 未知或无效的网段会拒绝启动。
 
+桌面可选用[本地线路模板](../packages/plugin/examples/server-route.example.json)，将配置写在 Node 插件
+bundle 同目录的 `server-route.json`。与所填 HTTPS origin 一致的 REST 请求和控制 WebSocket
+可连接到指定的内网转发端点，HTTPS 身份和证书校验仍使用原 Server 域名。转发端点只需搬运
+TLS 字节流。部署参数由本机配置提供。
+
 ### 2.2 Control 平面
 
 Host 和 Client 各自建立一条出站 WebSocket：

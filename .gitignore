@@ -118,4 +118,5 @@ Desktop.ini
 
 # Private Desktop deployment configuration
 private-turn.json
+server-route.json
 desktop-fork.local.json

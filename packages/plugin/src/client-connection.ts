@@ -31,6 +31,8 @@ import type { WeriftFactoryOptions } from './werift-rtc.js'
 import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
 import { privateTurnForPeer, privateTurnPreferences, privateTurnReachable } from './private-turn.js'
 import { monitorPeerChannel } from './client-reconnect.js'
+import { createNodeWebSocket } from './node-websocket.js'
+import { serverRouteAgent } from './server-tls-route.js'
 
 /** Collaborates with one ClientModeRuntime; never creates a second session or connection state. */
 export interface ClientConnectionContext {
@@ -143,10 +145,13 @@ export class ClientConnection {
       }
       const forgetRoute = () => this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl)
       invalidateGateway = forgetRoute
+      const controlUrl = websocketUrl(gatewayBaseUrl)
+      const routedControl = serverRouteAgent(new URL(controlUrl)) !== undefined
       const createTransport = (attempt: TransportAttempt | 'private-turn', hooks: Partial<AdaptiveTransportOptions> = {}): AdaptiveTransport => new AdaptiveTransport(
-        websocketUrl(gatewayBaseUrl),
+        controlUrl,
         {
           role: 'client',
+          ...(routedControl ? { createControlSocket: (url: string) => createNodeWebSocket(url) as unknown as WebSocket } : {}),
           capabilities: [...DEFAULT_ADAPTIVE_CAPABILITIES, 'gateway.discovery.v1'],
           deviceId: identity.deviceId,
           accessToken: credentials.accessToken,

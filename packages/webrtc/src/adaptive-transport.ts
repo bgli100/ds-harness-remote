@@ -46,6 +46,7 @@ type RelayAssignment = Pick<ConnectAcceptedPayload, 'relayEndpoint' | 'relayTick
 
 export interface AdaptiveTransportOptions {
   role: 'client'
+  createControlSocket?: (url: string) => WebSocket
   deviceId: string
   accessToken: string
   refreshAccessToken?: () => Promise<string>
@@ -172,7 +173,7 @@ export class AdaptiveTransport extends BaseTransport {
     this.connectedAt = undefined
     this.relayCounter = 0
     this.parallelConnectionsSupported = undefined
-    this.socket = new WebSocket(this.url)
+    this.socket = this.options.createControlSocket?.(this.url) ?? new WebSocket(this.url)
     this.controlFrameLimits = {}
     this.socket.binaryType = 'arraybuffer'
     await new Promise<void>((resolve, reject) => {
@@ -693,7 +694,7 @@ export class AdaptiveTransport extends BaseTransport {
     try {
       const token = this.options.refreshAccessToken ? await this.options.refreshAccessToken() : this.options.accessToken
       if (this.lifetime !== lifetime || !this.lease?.canDetach()) return
-      const socket = new WebSocket(this.url)
+      const socket = this.options.createControlSocket?.(this.url) ?? new WebSocket(this.url)
       this.socket = socket
       socket.binaryType = 'arraybuffer'
       this.recoveryOpeningTimer = setTimeout(() => {

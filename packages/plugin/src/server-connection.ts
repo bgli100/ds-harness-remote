@@ -265,6 +265,7 @@ export class HostServerConnection {
           ...(error instanceof ServerApiError && error.phase !== undefined ? { phase: error.phase } : {}),
           ...(error instanceof ServerApiError && error.status !== undefined ? { status: error.status } : {}),
           ...(error instanceof ServerApiError && error.reason !== undefined ? { reason: error.reason } : {}),
+          ...(error instanceof ServerApiError && error.networkCode !== undefined ? { networkCode: error.networkCode } : {}),
           ...(error instanceof ControlConnectionError && error.phase !== undefined ? { phase: error.phase } : {}),
           ...(error instanceof ControlConnectionError && error.closeCode !== undefined ? { closeCode: error.closeCode } : {}),
           ...(error instanceof ControlConnectionError && error.reason !== undefined ? { reason: error.reason } : {}),
