@@ -119,6 +119,50 @@ describe('CodexVirtualHarness', () => {
     }
   })
 
+  it('matches an unobserved steer after rebuilding the Desktop carrier', async () => {
+    const threadId = 'thr_steer_reconnect'
+    const sessionId = `codex:${threadId}`
+    const content = [{ type: 'text', text: 'Continue after the command' }]
+    const client = fakeCodex([{
+      ...codexThread(threadId, '/workspace/repo', 'Reconnect'),
+      status: { type: 'active' },
+      turns: [{ id: 'active', status: 'inProgress', items: [] }],
+    }])
+    const host = { deviceId: 'host-1', name: 'Host' }
+    const cache = new CodexSessionHistoryCache()
+    const { signal } = new AbortController()
+    const payload = { args: { request: { address: { kind: 'session', sessionId } } } }
+
+    const sending = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    try {
+      const stream = (await sending.open('session/follow', payload, signal))[Symbol.asyncIterator]()
+      await stream.next()
+      await expect(sending.dispatch('session/prompt', { args: { request: {
+        sessionId, mode: 'steer', requestId: 'before-disconnect', content,
+      } } }, signal)).resolves.toMatchObject({ ok: true, value: { accepted: true } })
+    } finally { await sending.close() }
+
+    cache.clear()
+    const reopened = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    try {
+      const stream = (await reopened.open('session/follow', payload, signal))[Symbol.asyncIterator]()
+      await stream.next()
+      for (const id of ['admitted', 'later-identical']) {
+        client.emit(threadId, { method: 'item/completed', params: {
+          turnId: 'active', item: { id, type: 'userMessage', content },
+        } })
+      }
+      await expect(stream.next()).resolves.toMatchObject({ value: { event: {
+        type: 'user/message', data: { id: 'admitted', source: { kind: 'user', rpcId: 'before-disconnect' } },
+      } } })
+      const later = await stream.next()
+      expect(later.value).toMatchObject({ event: { type: 'user/message', data: { id: 'later-identical' } } })
+      expect(later.value.event.data.source).toEqual({ kind: 'user' })
+      expect(client.request.mock.calls.filter(([method]) => method === 'turn/steer')).toHaveLength(1)
+      await stream.return?.()
+    } finally { await reopened.close() }
+  })
+
   it('uses the accepted first prompt as a provisional Desktop title until Codex names the thread', async () => {
     const client = fakeCodex()
     const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' }, 'v3')

@@ -17,6 +17,8 @@ export function installCodexEmptyHistoryRecovery(feed: StatusFeed<RemoteStatus>,
   let unsubscribeJournal: (() => void) | undefined
   let reopened = false
   let pages = 0
+  let steeringPages = 0
+  let readingSteeringHistory = false
   let loadingSince: number | undefined
 
   function schedule(delay = 300): void {
@@ -38,6 +40,8 @@ export function installCodexEmptyHistoryRecovery(feed: StatusFeed<RemoteStatus>,
     observed = undefined
     reopened = false
     pages = 0
+    steeringPages = 0
+    readingSteeringHistory = false
     loadingSince = undefined
   }
 
@@ -51,18 +55,30 @@ export function installCodexEmptyHistoryRecovery(feed: StatusFeed<RemoteStatus>,
       unsubscribeSession = binding?.session.subscribe?.(() => schedule())
       unsubscribeJournal = binding?.eventSource?.subscribe?.(() => schedule())
     }
-    if (binding?.eventSource !== undefined) {
-      reconcileCodexSteeringEchoes(
+    const steering = binding?.eventSource === undefined ? undefined
+      : reconcileCodexSteeringEchoes(
         binding.session as Parameters<typeof reconcileCodexSteeringEchoes>[0],
         binding.eventSource.getSnapshot().entries,
       )
-    }
+    if (steering?.checkAfter !== undefined) schedule(steering.checkAfter)
     const view = Array.from(document.querySelectorAll(conversationSelector)).find(node =>
       node.getAttribute('data-conversation-session') === id && node.getClientRects().length > 0
       && node.querySelector('[data-chat-flow]') !== null)
     const state = binding?.session.getSnapshot?.()
-    if (binding === undefined || state === undefined || view === undefined || state.blank === true
-      || Array.from(view.querySelectorAll(transcriptSelector)).some(row => row.getClientRects().length > 0)) return
+    if (binding === undefined || state === undefined || view === undefined || state.blank === true) return
+    if (Array.from(view.querySelectorAll(transcriptSelector)).some(row => row.getClientRects().length > 0)) {
+      if (steering?.needsOlder && state.openState === 'open' && state.hasMore && state.historyLoadStatus === 'idle'
+        && steeringPages < 4 && !readingSteeringHistory && binding.session.loadOlder !== undefined) {
+        steeringPages++
+        readingSteeringHistory = true
+        void binding.session.loadOlder().catch(() => undefined).finally(() => {
+          if (observed !== binding) return
+          readingSteeringHistory = false
+          schedule()
+        })
+      }
+      return
+    }
 
     if (state.openState === 'loading') loadingSince ??= Date.now()
     else loadingSince = undefined

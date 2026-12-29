@@ -84924,8 +84924,26 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   epoch = 0;
   minValidEpoch = 0;
   rememberPrompt(receipt) {
-    const key = receipt.itemId === void 0 ? [receipt.threadId, receipt.turnId] : [receipt.threadId, "item", receipt.itemId];
-    touchLru(this.promptReceipts, JSON.stringify(key), receipt, 128);
+    if (receipt.itemId !== void 0) {
+      this.promptReceipts.delete(this.steerKey(receipt));
+    }
+    const key = receipt.itemId !== void 0 ? JSON.stringify([receipt.threadId, "item", receipt.itemId]) : receipt.steerDigest !== void 0 ? this.steerKey(receipt) : JSON.stringify([receipt.threadId, receipt.turnId]);
+    touchLru(this.promptReceipts, key, receipt, 128);
+  }
+  steerKey({ threadId, turnId, requestId: requestId2 }) {
+    return JSON.stringify([threadId, "steer", turnId, requestId2]);
+  }
+  forgetUnmatchedSteer(receipt) {
+    const key = this.steerKey(receipt);
+    if (this.promptReceipts.get(key) === receipt) this.promptReceipts.delete(key);
+  }
+  matchLiveSteer(threadId, turnId, itemId, digest) {
+    const known = this.promptItemRequestId(threadId, itemId);
+    if (known !== void 0) return known;
+    const pending = [...this.promptReceipts.values()].find((receipt) => receipt.threadId === threadId && receipt.turnId === turnId && receipt.steerDigest === digest);
+    if (pending === void 0) return void 0;
+    this.rememberPrompt({ threadId, turnId: pending.turnId, itemId, requestId: pending.requestId });
+    return pending.requestId;
   }
   promptRequestId(threadId, turnId) {
     return this.promptReceipts.get(JSON.stringify([threadId, turnId]))?.requestId;
@@ -93944,7 +93962,10 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     turnNumber += 1;
     const turnActive = isActiveCodexTurn(turn);
     const nativeTurnId = typeof turn.id === "string" && turn.id.length > 0 ? turn.id : void 0;
-    const time3 = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now();
+    const startedAt = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt);
+    const finishedAt = normalizeTime(turn.completedAt) || normalizeTime(turn.updatedAt);
+    const time3 = startedAt || normalizeTime(thread.createdAt) || Date.now();
+    let sawUserMessage = false;
     let step = 1;
     append("turn/start", { turn: turnNumber, ...nativeTurnId === void 0 ? {} : { nativeTurnId } }, time3);
     let hasMessage = false;
@@ -93984,9 +94005,24 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
           const content = record5(record5(event2.data).message).content;
           if (Array.isArray(content)) finalReply = content;
         }
+        let data2 = event2.data;
+        if (event2.type === "assistant/message" && nativeTurnId !== void 0) {
+          data2 = { ...record5(data2), codexTurnId: nativeTurnId };
+        } else if (event2.type === "user/message") {
+          if (nativeTurnId !== void 0 && startedAt > 0) {
+            data2 = {
+              ...record5(data2),
+              codexTurnId: nativeTurnId,
+              codexTurnStartedAt: startedAt,
+              codexSteered: sawUserMessage,
+              ...!turnActive && finishedAt > startedAt ? { codexTurnFinishedAt: finishedAt } : {}
+            };
+          }
+          sawUserMessage = true;
+        }
         const eventSeq = append(
           event2.type,
-          event2.type === "assistant/message" && typeof turn.id === "string" ? { ...record5(event2.data), codexTurnId: turn.id } : event2.data,
+          data2,
           normalizeTime(item.createdAt) || time3,
           event2.view,
           event2.type === "tool/result" && toolCallSeq !== void 0 ? [toolCallSeq] : void 0
@@ -94492,32 +94528,16 @@ var CodexLiveProjection = class {
     this.context = context;
   }
   permissionRefreshes = /* @__PURE__ */ new WeakSet();
-  steers = /* @__PURE__ */ new Map();
   async steer(sessionId, turnId, input4, requestId2, signal) {
-    const request3 = { sessionId, turnId, digest: promptDigest(input4) };
-    if (requestId2) {
-      if (this.steers.size >= 128) this.steers.delete(this.steers.keys().next().value);
-      this.steers.set(requestId2, request3);
-    }
+    const threadId = nativeThreadId(sessionId);
+    const receipt = requestId2 ? { threadId, turnId, requestId: requestId2, steerDigest: promptDigest(input4) } : void 0;
+    if (receipt !== void 0) this.context.historyCache.rememberPrompt(receipt);
     try {
-      await this.context.client.request("turn/steer", { threadId: nativeThreadId(sessionId), expectedTurnId: turnId, input: input4 }, signal);
+      await this.context.client.request("turn/steer", { threadId, expectedTurnId: turnId, input: input4 }, signal);
     } catch (error62) {
-      if (requestId2 && this.steers.get(requestId2) === request3) this.steers.delete(requestId2);
+      if (receipt !== void 0) this.context.historyCache.forgetUnmatchedSteer(receipt);
       throw error62;
     }
-  }
-  steerRequestId(follow, item, itemId) {
-    const candidates = [...this.steers].filter(([, request3]) => request3.sessionId === follow.sessionId && request3.turnId === follow.activeTurnId);
-    if (!candidates.length) return void 0;
-    const observed = candidates.find(([, request3]) => request3.itemId === itemId);
-    if (observed) return observed[0];
-    const digest = promptDigest(item.content ?? item.input ?? item.text);
-    const matched = candidates.find(([, request3]) => request3.itemId === void 0 && request3.digest === digest);
-    if (matched) {
-      matched[1].itemId = itemId;
-      this.context.rememberSteerReceipt(follow.threadId, matched[1].turnId, itemId, matched[0]);
-    }
-    return matched?.[0];
   }
   async sessionFollow(request3, signal) {
     const sessionId = sessionIdFromAddress2(record5(request3.address));
@@ -95016,7 +95036,12 @@ var CodexLiveProjection = class {
       if (follow.deliveredUserItems.has(itemId)) return;
       if (follow.deliveredUserItems.size >= 4096) follow.deliveredUserItems.delete(follow.deliveredUserItems.values().next().value);
       follow.deliveredUserItems.add(itemId);
-      requestId2 = this.steerRequestId(follow, item, itemId);
+      requestId2 = this.context.historyCache.matchLiveSteer(
+        follow.threadId,
+        follow.activeTurnId,
+        itemId,
+        promptDigest(item.content ?? item.input ?? item.text)
+      );
       if (requestId2 === void 0) {
         requestId2 = follow.requestId;
         follow.requestId = void 0;
@@ -95338,7 +95363,9 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       openJournal: (threadId, cursor3) => owner.historyCache.openJournal(threadId, cursor3),
       advanceJournal: (threadId, seq) => owner.historyCache.advanceJournal(threadId, seq),
       invalidateThreadHistory: (threadId) => owner.historyCache.invalidateThread(threadId),
-      rememberSteerReceipt: (threadId, turnId, itemId, requestId2) => owner.historyCache.rememberPrompt({ threadId, turnId, itemId, requestId: requestId2 })
+      get historyCache() {
+        return owner.historyCache;
+      }
     });
     this.events = new CodexEventCarrier({
       get workspaceStreams() {

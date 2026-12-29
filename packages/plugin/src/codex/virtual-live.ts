@@ -1,6 +1,7 @@
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import { projectCodexModel } from '@ds-harness-remote/client-core'
 import type { HarnessSessionGeneration } from '../harness-version.js'
+import type { CodexSessionHistoryCache } from '../session-history-cache.js'
 import {
   normalizeVirtualHistoryTurnWindow,
   utf8JsonByteLength,
@@ -100,42 +101,23 @@ export interface CodexLiveProjectionContext {
   readonly openJournal: (threadId: string, cursor: number) => number
   readonly advanceJournal: (threadId: string, seq: number) => void
   readonly invalidateThreadHistory?: (threadId: string) => void
-  readonly rememberSteerReceipt: (threadId: string, turnId: string, itemId: string, requestId: string) => void
+  readonly historyCache: CodexSessionHistoryCache
 }
 
 export class CodexLiveProjection {
   private readonly permissionRefreshes = new WeakSet<FollowState>()
-  private readonly steers = new Map<string, { sessionId: string; turnId: string; digest: string; itemId?: string }>()
-
   constructor(private readonly context: CodexLiveProjectionContext) {}
 
   async steer(sessionId: string, turnId: string, input: JsonRecord[], requestId: string | undefined, signal: AbortSignal) {
-    const request = { sessionId, turnId, digest: promptDigest(input) }
-    if (requestId) {
-      if (this.steers.size >= 128) this.steers.delete(this.steers.keys().next().value!)
-      this.steers.set(requestId, request)
-    }
+    const threadId = nativeThreadId(sessionId)
+    const receipt = requestId ? { threadId, turnId, requestId, steerDigest: promptDigest(input) } : undefined
+    if (receipt !== undefined) this.context.historyCache.rememberPrompt(receipt)
     try {
-      await this.context.client.request('turn/steer', { threadId: nativeThreadId(sessionId), expectedTurnId: turnId, input }, signal)
+      await this.context.client.request('turn/steer', { threadId, expectedTurnId: turnId, input }, signal)
     } catch (error) {
-      if (requestId && this.steers.get(requestId) === request) this.steers.delete(requestId)
+      if (receipt !== undefined) this.context.historyCache.forgetUnmatchedSteer(receipt)
       throw error
     }
-  }
-
-  private steerRequestId(follow: FollowState, item: JsonRecord, itemId: string): string | undefined {
-    const candidates = [...this.steers].filter(([, request]) =>
-      request.sessionId === follow.sessionId && request.turnId === follow.activeTurnId)
-    if (!candidates.length) return undefined
-    const observed = candidates.find(([, request]) => request.itemId === itemId)
-    if (observed) return observed[0]
-    const digest = promptDigest(item.content ?? item.input ?? item.text)
-    const matched = candidates.find(([, request]) => request.itemId === undefined && request.digest === digest)
-    if (matched) {
-      matched[1].itemId = itemId
-      this.context.rememberSteerReceipt(follow.threadId, matched[1].turnId, itemId, matched[0])
-    }
-    return matched?.[0]
   }
 
   async sessionFollow(request: JsonRecord, signal: AbortSignal): Promise<AsyncIterable<unknown>> {
@@ -681,7 +663,9 @@ export class CodexLiveProjection {
       // A replayed item may arrive after turn/started reset the per-turn state.
       if (follow.deliveredUserItems.size >= 4096) follow.deliveredUserItems.delete(follow.deliveredUserItems.values().next().value!)
       follow.deliveredUserItems.add(itemId)
-      requestId = this.steerRequestId(follow, item, itemId)
+      requestId = this.context.historyCache.matchLiveSteer(
+        follow.threadId, follow.activeTurnId, itemId, promptDigest(item.content ?? item.input ?? item.text),
+      )
       if (requestId === undefined) {
         requestId = follow.requestId
         follow.requestId = undefined

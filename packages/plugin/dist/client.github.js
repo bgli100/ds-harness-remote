@@ -11260,9 +11260,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
 
   // packages/plugin/src/client/codex-steering-echoes.ts
   init_page_globals();
+  var settledItems = /* @__PURE__ */ new WeakMap();
   function reconcileCodexSteeringEchoes(session, entries, now = Date.now()) {
-    let observe = session.observeSubmissionMessage, echoes = session.getSnapshot?.().pendingSubmissions?.filter((echo) => echo.placement === "steering");
-    if (observe === void 0 || echoes === void 0 || echoes.length === 0) return;
+    let recovery = {}, observe = session.observeSubmissionMessage, echoes = session.getSnapshot?.().pendingSubmissions?.filter((echo) => echo.placement === "steering");
+    if (observe === void 0 || echoes === void 0 || echoes.length === 0) return recovery;
     let receipts = /* @__PURE__ */ new Map(), turns = [], turn;
     for (let { event } of entries)
       if (event.type === "turn/start" && event.time !== void 0) {
@@ -11273,28 +11274,37 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       else if (event.type === "user/message") {
         let message = event.data;
         if (message?.source === void 0) continue;
-        message.source.kind === "user" && message.source.rpcId !== void 0 && receipts.set(message.source.rpcId, message), turn?.messages.push(message);
+        message.source.kind === "user" && message.source.rpcId !== void 0 && receipts.set(message.source.rpcId, message), turn === void 0 && typeof message.codexTurnStartedAt == "number" && (turn = { start: message.codexTurnStartedAt, end: message.codexTurnFinishedAt ?? now, messages: [] }, turns.push(turn)), turn?.messages.push(message);
       }
+    let settled = settledItems.get(session) ?? /* @__PURE__ */ new Set();
     for (let echo of echoes) {
       let receipt = receipts.get(echo.requestId);
       if (receipt !== void 0) {
         observe.call(session, receipt, !0);
         continue;
       }
-      if (now - echo.time < 12e4 || echo.text.length === 0 || echo.attachments.length !== 0 || echoes.some((other) => other !== echo && other.text === echo.text)) continue;
+      if (echo.text.length === 0 || echo.attachments.length !== 0 || echoes.some((other) => other !== echo && other.text === echo.text)) continue;
+      let wait = echo.time + 12e4 - now;
+      if (wait > 0) {
+        recovery.checkAfter = Math.min(recovery.checkAfter ?? wait, wait);
+        continue;
+      }
       let matches = turns.filter((item) => echo.time >= item.start && echo.time <= item.end);
-      if (matches.length !== 1) continue;
-      let messages = matches[0].messages, candidates = messages.filter((message2) => message2.source?.kind === "user" && message2.content?.length === 1 && message2.content[0]?.type === "text" && message2.content[0].text === echo.text);
-      if (candidates.length !== 1 || candidates[0] === messages[0] || candidates[0].source.rpcId !== void 0) continue;
-      let message = candidates[0];
-      observe.call(session, { ...message, source: { ...message.source, rpcId: echo.requestId } }, !0);
+      if (matches.length > 1) continue;
+      let messages = matches[0]?.messages ?? [], candidates = messages.filter((message2) => message2.source?.kind === "user" && message2.content?.length === 1 && message2.content[0]?.type === "text" && message2.content[0].text === echo.text), message = candidates[0];
+      if (message === void 0) {
+        recovery.needsOlder = !0;
+        continue;
+      }
+      candidates.length !== 1 || !(message.codexSteered ?? message !== messages[0]) || message.source.rpcId !== void 0 || message.id === void 0 || settled.has(message.id) || (settled.size >= 128 && settled.delete(settled.values().next().value), settled.add(message.id), settledItems.set(session, settled), observe.call(session, { ...message, source: { ...message.source, rpcId: echo.requestId } }, !0));
     }
+    return recovery;
   }
 
   // packages/plugin/src/client/codex-empty-history.ts
   var conversationSelector = "[data-conversation-session]", transcriptSelector = '[data-chat-flow-kind="user"],[data-chat-flow-kind="steering"],[data-chat-flow-kind="assistant"]';
   function installCodexEmptyHistoryRecovery(feed, sessions) {
-    let target, generation, timer, scheduledAt = 0, observed, unsubscribeSession, unsubscribeJournal, reopened = !1, pages = 0, loadingSince;
+    let target, generation, timer, scheduledAt = 0, observed, unsubscribeSession, unsubscribeJournal, reopened = !1, pages = 0, steeringPages = 0, readingSteeringHistory = !1, loadingSince;
     function schedule(delay = 300) {
       let due = Date.now() + delay;
       target === void 0 || timer !== void 0 && scheduledAt <= due || (clearTimeout(timer), scheduledAt = due, timer = setTimeout(() => {
@@ -11302,16 +11312,25 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }, delay));
     }
     function resetBinding() {
-      unsubscribeSession?.(), unsubscribeSession = void 0, unsubscribeJournal?.(), unsubscribeJournal = void 0, observed = void 0, reopened = !1, pages = 0, loadingSince = void 0;
+      unsubscribeSession?.(), unsubscribeSession = void 0, unsubscribeJournal?.(), unsubscribeJournal = void 0, observed = void 0, reopened = !1, pages = 0, steeringPages = 0, readingSteeringHistory = !1, loadingSince = void 0;
     }
     function reconcile() {
       let id = currentDesktopSessionId(), binding = id?.startsWith("codex:") && sessions.retainInfo?.(id).getSnapshot().retainedBy.mainView ? sessions.binding?.(id) : void 0;
-      binding !== observed && (resetBinding(), observed = binding, unsubscribeSession = binding?.session.subscribe?.(() => schedule()), unsubscribeJournal = binding?.eventSource?.subscribe?.(() => schedule())), binding?.eventSource !== void 0 && reconcileCodexSteeringEchoes(
+      binding !== observed && (resetBinding(), observed = binding, unsubscribeSession = binding?.session.subscribe?.(() => schedule()), unsubscribeJournal = binding?.eventSource?.subscribe?.(() => schedule()));
+      let steering = binding?.eventSource === void 0 ? void 0 : reconcileCodexSteeringEchoes(
         binding.session,
         binding.eventSource.getSnapshot().entries
       );
+      steering?.checkAfter !== void 0 && schedule(steering.checkAfter);
       let view = Array.from(pageDocument.querySelectorAll(conversationSelector)).find((node) => node.getAttribute("data-conversation-session") === id && node.getClientRects().length > 0 && node.querySelector("[data-chat-flow]") !== null), state = binding?.session.getSnapshot?.();
-      if (binding === void 0 || state === void 0 || view === void 0 || state.blank === !0 || Array.from(view.querySelectorAll(transcriptSelector)).some((row) => row.getClientRects().length > 0)) return;
+      if (binding === void 0 || state === void 0 || view === void 0 || state.blank === !0) return;
+      if (Array.from(view.querySelectorAll(transcriptSelector)).some((row) => row.getClientRects().length > 0)) {
+        steering?.needsOlder && state.openState === "open" && state.hasMore && state.historyLoadStatus === "idle" && steeringPages < 4 && !readingSteeringHistory && binding.session.loadOlder !== void 0 && (steeringPages++, readingSteeringHistory = !0, binding.session.loadOlder().catch(() => {
+        }).finally(() => {
+          observed === binding && (readingSteeringHistory = !1, schedule());
+        }));
+        return;
+      }
       state.openState === "loading" ? loadingSince ??= Date.now() : loadingSince = void 0;
       let loadingMs = loadingSince === void 0 ? 0 : Date.now() - loadingSince, hasStoredInput = binding.eventSource?.getSnapshot().entries.some((entry) => entry.event.type === "user/message");
       (state.openState === "error" && (state.openError?.code === "gateway/internal" || state.openError?.code === "remote/disconnected") || state.openState === "open" && (hasStoredInput || state.historyLoadStatus === "error") || loadingMs >= 8e3) && !reopened && binding.session.resync !== void 0 ? (reopened = !0, binding.session.resync().catch(() => {

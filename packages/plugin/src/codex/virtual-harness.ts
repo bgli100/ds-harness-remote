@@ -206,7 +206,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       openJournal: (threadId, cursor) => owner.historyCache.openJournal(threadId, cursor),
       advanceJournal: (threadId, seq) => owner.historyCache.advanceJournal(threadId, seq),
       invalidateThreadHistory: threadId => owner.historyCache.invalidateThread(threadId),
-      rememberSteerReceipt: (threadId, turnId, itemId, requestId) => owner.historyCache.rememberPrompt({ threadId, turnId, itemId, requestId }),
+      get historyCache() { return owner.historyCache },
     })
     this.events = new CodexEventCarrier({
       get workspaceStreams() { return owner.workspaceStreams },

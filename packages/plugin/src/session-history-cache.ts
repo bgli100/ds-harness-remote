@@ -572,6 +572,7 @@ export interface CodexPromptReceipt {
   turnId: string
   requestId: string
   itemId?: string
+  steerDigest?: string
 }
 
 export class CodexSessionHistoryCache {
@@ -604,8 +605,34 @@ export class CodexSessionHistoryCache {
   private minValidEpoch = 0
 
   rememberPrompt(receipt: CodexPromptReceipt): void {
-    const key = receipt.itemId === undefined ? [receipt.threadId, receipt.turnId] : [receipt.threadId, 'item', receipt.itemId]
-    touchLru(this.promptReceipts, JSON.stringify(key), receipt, 128)
+    if (receipt.itemId !== undefined) {
+      this.promptReceipts.delete(this.steerKey(receipt))
+    }
+    const key = receipt.itemId !== undefined
+      ? JSON.stringify([receipt.threadId, 'item', receipt.itemId])
+      : receipt.steerDigest !== undefined
+        ? this.steerKey(receipt)
+        : JSON.stringify([receipt.threadId, receipt.turnId])
+    touchLru(this.promptReceipts, key, receipt, 128)
+  }
+
+  private steerKey({ threadId, turnId, requestId }: CodexPromptReceipt): string {
+    return JSON.stringify([threadId, 'steer', turnId, requestId])
+  }
+
+  forgetUnmatchedSteer(receipt: CodexPromptReceipt): void {
+    const key = this.steerKey(receipt)
+    if (this.promptReceipts.get(key) === receipt) this.promptReceipts.delete(key)
+  }
+
+  matchLiveSteer(threadId: string, turnId: string | undefined, itemId: string, digest: string): string | undefined {
+    const known = this.promptItemRequestId(threadId, itemId)
+    if (known !== undefined) return known
+    const pending = [...this.promptReceipts.values()].find(receipt =>
+      receipt.threadId === threadId && receipt.turnId === turnId && receipt.steerDigest === digest)
+    if (pending === undefined) return undefined
+    this.rememberPrompt({ threadId, turnId: pending.turnId, itemId, requestId: pending.requestId })
+    return pending.requestId
   }
 
   promptRequestId(threadId: string, turnId: string): string | undefined {

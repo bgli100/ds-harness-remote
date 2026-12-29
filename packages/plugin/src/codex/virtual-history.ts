@@ -144,7 +144,10 @@ export function projectCodexNativeHistory(
     turnNumber += 1
     const turnActive = isActiveCodexTurn(turn)
     const nativeTurnId = typeof turn.id === 'string' && turn.id.length > 0 ? turn.id : undefined
-    const time = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now()
+    const startedAt = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt)
+    const finishedAt = normalizeTime(turn.completedAt) || normalizeTime(turn.updatedAt)
+    const time = startedAt || normalizeTime(thread.createdAt) || Date.now()
+    let sawUserMessage = false
     let step = 1
     append('turn/start', { turn: turnNumber, ...(nativeTurnId === undefined ? {} : { nativeTurnId }) }, time)
     let hasMessage = false
@@ -188,11 +191,24 @@ export function projectCodexNativeHistory(
           const content = record(record(event.data).message).content
           if (Array.isArray(content)) finalReply = content
         }
+        let data = event.data
+        if (event.type === 'assistant/message' && nativeTurnId !== undefined) {
+          data = { ...record(data), codexTurnId: nativeTurnId }
+        } else if (event.type === 'user/message') {
+          if (nativeTurnId !== undefined && startedAt > 0) {
+            data = {
+              ...record(data),
+              codexTurnId: nativeTurnId,
+              codexTurnStartedAt: startedAt,
+              codexSteered: sawUserMessage,
+              ...(!turnActive && finishedAt > startedAt ? { codexTurnFinishedAt: finishedAt } : {}),
+            }
+          }
+          sawUserMessage = true
+        }
         const eventSeq = append(
           event.type,
-          event.type === 'assistant/message' && typeof turn.id === 'string'
-            ? { ...record(event.data), codexTurnId: turn.id }
-            : event.data,
+          data,
           normalizeTime(item.createdAt) || time,
           event.view,
           event.type === 'tool/result' && toolCallSeq !== undefined ? [toolCallSeq] : undefined,
