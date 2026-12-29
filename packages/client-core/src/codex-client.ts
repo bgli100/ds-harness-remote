@@ -11,6 +11,7 @@ import {
   base64ToBytes as decodeCanonicalBase64,
   bytesToBase64,
   CODEX_APP_TRANSFER_CHUNK_BYTES,
+  MAX_ACTIVE_TRANSFERS_PER_DIRECTION,
   MAX_CODEX_APP_TRANSFER_BYTES,
 } from '@ds-harness-remote/protocol'
 import type { RemoteClientCore } from './index.js'
@@ -139,6 +140,42 @@ export interface CodexStream {
 
 const MAX_DISPLAY_ITEM_TEXT = 256 * 1024
 const CODEX_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+const CODEX_TRANSFER_CLOSE_TIMEOUT_MS = 5_000
+
+/** Several Codex facades can issue requests through the same authenticated connection. */
+class CodexTransferQueue {
+  private active = 0
+  private readonly waiting = new Set<() => void>()
+
+  acquire(signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        this.waiting.delete(admit)
+        reject(new RemoteGatewayError('RPC_ABORTED', 'The Codex transfer was cancelled.', {}, { cause: signal?.reason }))
+      }
+      const admit = () => {
+        this.waiting.delete(admit)
+        signal?.removeEventListener('abort', onAbort)
+        this.active++
+        resolve()
+      }
+      if (signal?.aborted) onAbort()
+      else if (this.active < MAX_ACTIVE_TRANSFERS_PER_DIRECTION) admit()
+      else {
+        this.waiting.add(admit)
+        signal?.addEventListener('abort', onAbort, { once: true })
+      }
+    })
+  }
+
+  release(): void {
+    this.active--
+    this.waiting.values().next().value?.()
+  }
+}
+
+const codexTransferQueues = new WeakMap<RemoteClientCore, CodexTransferQueue>()
 
 /** Shared Web/Android client for the independent Codex domain in Remote. */
 export class CodexRemoteClient {
@@ -409,10 +446,11 @@ export class CodexRemoteClient {
     }
     const transferId = createCodexTransferId()
     const totalChunks = Math.ceil(encoded.byteLength / CODEX_APP_TRANSFER_CHUNK_BYTES)
-    let opened = false
+    const queue = codexTransferQueues.get(this.core) ?? new CodexTransferQueue()
+    codexTransferQueues.set(this.core, queue)
+    await queue.acquire(signal)
     try {
       await this.core.rpc('codex.app.transfer.open', { transferId, totalBytes: encoded.byteLength, totalChunks }, signal)
-      opened = true
       for (let index = 0; index < totalChunks; index += 1) {
         const start = index * CODEX_APP_TRANSFER_CHUNK_BYTES
         const chunk = encoded.subarray(start, Math.min(start + CODEX_APP_TRANSFER_CHUNK_BYTES, encoded.byteLength))
@@ -447,7 +485,14 @@ export class CodexRemoteClient {
       }
       return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response)) as unknown
     } finally {
-      if (opened) await this.core.rpc('codex.app.transfer.close', { transferId }).catch(() => undefined)
+      // A cancelled or timed out open may have already reserved a slot on the Host.
+      try {
+        await this.core.rpc('codex.app.transfer.close', { transferId }, undefined, {
+          timeoutMs: CODEX_TRANSFER_CLOSE_TIMEOUT_MS,
+        }).catch(() => undefined)
+      } finally {
+        queue.release()
+      }
     }
   }
 }

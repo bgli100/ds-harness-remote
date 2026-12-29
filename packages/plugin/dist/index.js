@@ -82572,6 +82572,38 @@ function parseCodexThreadGoal(value, threadId) {
 }
 var MAX_DISPLAY_ITEM_TEXT = 256 * 1024;
 var CODEX_IMAGE_MEDIA_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+var CODEX_TRANSFER_CLOSE_TIMEOUT_MS = 5e3;
+var CodexTransferQueue = class {
+  active = 0;
+  waiting = /* @__PURE__ */ new Set();
+  acquire(signal) {
+    return new Promise((resolve13, reject) => {
+      const onAbort = () => {
+        this.waiting.delete(admit);
+        reject(new RemoteGatewayError("RPC_ABORTED", "The Codex transfer was cancelled.", {}, { cause: signal?.reason }));
+      };
+      const admit = () => {
+        this.waiting.delete(admit);
+        signal?.removeEventListener("abort", onAbort);
+        this.active++;
+        resolve13();
+      };
+      if (signal?.aborted)
+        onAbort();
+      else if (this.active < MAX_ACTIVE_TRANSFERS_PER_DIRECTION)
+        admit();
+      else {
+        this.waiting.add(admit);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      }
+    });
+  }
+  release() {
+    this.active--;
+    this.waiting.values().next().value?.();
+  }
+};
+var codexTransferQueues = /* @__PURE__ */ new WeakMap();
 var CodexRemoteClient = class {
   core;
   historyPreview;
@@ -82824,10 +82856,11 @@ var CodexRemoteClient = class {
     }
     const transferId2 = createCodexTransferId();
     const totalChunks = Math.ceil(encoded.byteLength / CODEX_APP_TRANSFER_CHUNK_BYTES);
-    let opened = false;
+    const queue = codexTransferQueues.get(this.core) ?? new CodexTransferQueue();
+    codexTransferQueues.set(this.core, queue);
+    await queue.acquire(signal);
     try {
       await this.core.rpc("codex.app.transfer.open", { transferId: transferId2, totalBytes: encoded.byteLength, totalChunks }, signal);
-      opened = true;
       for (let index = 0; index < totalChunks; index += 1) {
         const start = index * CODEX_APP_TRANSFER_CHUNK_BYTES;
         const chunk = encoded.subarray(start, Math.min(start + CODEX_APP_TRANSFER_CHUNK_BYTES, encoded.byteLength));
@@ -82854,8 +82887,13 @@ var CodexRemoteClient = class {
       }
       return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response));
     } finally {
-      if (opened)
-        await this.core.rpc("codex.app.transfer.close", { transferId: transferId2 }).catch(() => void 0);
+      try {
+        await this.core.rpc("codex.app.transfer.close", { transferId: transferId2 }, void 0, {
+          timeoutMs: CODEX_TRANSFER_CLOSE_TIMEOUT_MS
+        }).catch(() => void 0);
+      } finally {
+        queue.release();
+      }
     }
   }
 };

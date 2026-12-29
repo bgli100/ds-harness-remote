@@ -222,6 +222,68 @@ describe('Codex display projection', () => {
     expect(rpcLater).toHaveBeenCalledTimes(1)
   })
 
+  it('queues concurrent history transfers across facades on the same connection', async () => {
+    const active = new Set<string>()
+    const commits = new Map<string, () => void>()
+    let peak = 0
+    const rpc = vi.fn(async (method: string, { transferId }: { transferId: string }) => {
+      if (method === 'codex.app.transfer.open') {
+        active.add(transferId)
+        peak = Math.max(peak, active.size)
+        if (active.size > 2) throw new Error('Too many Codex transfers are active.')
+      } else if (method === 'codex.app.transfer.commit') {
+        await new Promise<void>(resolve => commits.set(transferId, resolve))
+        return { kind: 'inline', response: { records: [] } }
+      } else if (method === 'codex.app.transfer.close') {
+        active.delete(transferId)
+        commits.delete(transferId)
+      }
+      return {}
+    })
+    const core = { rpc } as never
+    const cancelled = new AbortController()
+    const read = (signal?: AbortSignal) => new CodexRemoteClient(core).request('dsh/sessionHistory', {}, signal)
+    const reads = [read(), read(), read(), read()]
+    const aborted = expect(read(cancelled.signal)).rejects.toMatchObject({ code: 'RPC_ABORTED' })
+    cancelled.abort()
+    await aborted
+    for (let pair = 0; pair < 2; pair++) {
+      await vi.waitFor(() => expect(commits.size).toBe(2))
+      for (const finish of commits.values()) finish()
+      await Promise.all(reads.slice(pair * 2, pair * 2 + 2))
+    }
+    expect(peak).toBe(2)
+    expect(active.size).toBe(0)
+    expect(rpc.mock.calls.filter(([method]) => method === 'codex.app.transfer.open')).toHaveLength(4)
+  })
+
+  it('closes a Host transfer when its open acknowledgement was cancelled', async () => {
+    const active = new Set<string>()
+    const cancelled = new AbortController()
+    const rpc = vi.fn(async (method: string, { transferId }: { transferId: string }, signal?: AbortSignal) => {
+      if (method === 'codex.app.transfer.open') {
+        active.add(transferId)
+        if (signal === cancelled.signal) {
+          await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+        }
+      } else if (method === 'codex.app.transfer.close') {
+        active.delete(transferId)
+      } else if (method === 'codex.app.transfer.commit') {
+        return { kind: 'inline', response: { records: [] } }
+      }
+      return {}
+    })
+    const client = new CodexRemoteClient({ rpc } as never)
+    const result = expect(client.request('dsh/sessionHistory', {}, cancelled.signal)).rejects.toThrow()
+    await vi.waitFor(() => expect(active.size).toBe(1))
+    const [id] = active
+    cancelled.abort()
+    await result
+    expect(rpc).toHaveBeenCalledWith('codex.app.transfer.close', { transferId: id }, undefined, { timeoutMs: 5000 })
+    expect(active.size).toBe(0)
+    await expect(client.request('dsh/sessionHistory', {})).resolves.toEqual({ records: [] })
+  })
+
   it('uses the bounded Codex transfer path for image prompt input', async () => {
     const rpc = vi.fn(async (method: string) => {
       if (method === 'codex.app.transfer.commit') return { kind: 'inline', response: { turn: { id: 'turn_1' } } }
