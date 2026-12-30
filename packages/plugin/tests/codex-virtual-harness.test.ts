@@ -347,6 +347,58 @@ describe('CodexVirtualHarness', () => {
     })))
   })
 
+  it('browses the remote Host for a new workspace and registers it as a Codex project', async () => {
+    const projects = [codexProject('existing', 'Existing', ['/workspace/repo'], 0)]
+    const client = fakeCodex([], { projects })
+    const original = client.request.getMockImplementation()!
+    const project = codexProject('new-project', 'sandbox', ['/srv/sandbox'], 1)
+    client.request.mockImplementation(async (method, params) => {
+      if (method !== 'project/create') return original(method, params)
+      projects.push(project)
+      return { project }
+    })
+    const listing = {
+      path: '/srv', home: '/srv', crumbs: [],
+      entries: [{ name: 'sandbox', path: '/srv/sandbox', hidden: false }], truncated: false,
+    }
+    const hostCarrier = {
+      invoke: vi.fn(),
+      dispatch: vi.fn(async () => ({ ok: true as const, value: listing })),
+      open: vi.fn(),
+    }
+    const signal = new AbortController().signal
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' },
+      'v3', hostCarrier, undefined, undefined, undefined, true)
+    try {
+      await target.selectWorkspace('codex-workspace:project:existing', signal)
+      const browse = { args: { path: '/srv' } }
+      await expect(target.dispatch('directoryPicker/list', browse, signal))
+        .resolves.toEqual({ ok: true, value: listing })
+      expect(hostCarrier.dispatch).toHaveBeenCalledTimes(1)
+      expect(hostCarrier.dispatch).toHaveBeenCalledWith('directoryPicker/list', browse, signal)
+      await expect(target.dispatch('host/listDirectory', browse, signal))
+        .resolves.toMatchObject({ ok: false, error: { code: 'workspace-not-found' } })
+      const create = { args: { request: { path: listing.entries[0]!.path } } }
+      const workspaceId = 'codex-workspace:project:new-project'
+      await expect(target.dispatch('workspace/create', create, signal))
+        .resolves.toMatchObject({ ok: true, value: { workspace: { workspaceId, path: '/srv/sandbox' }, created: true } })
+      await expect(target.dispatch('workspace/list', { args: {} }, signal))
+        .resolves.toMatchObject({ ok: true, value: { items: expect.arrayContaining([
+          expect.objectContaining({ workspaceId, path: '/srv/sandbox', title: 'sandbox' }),
+        ]) } })
+      await expect(target.dispatch('workspace/create', create, signal))
+        .resolves.toMatchObject({ ok: true, value: { workspace: { workspaceId }, created: false } })
+      await expect(target.dispatch('session/create', { args: { request: { workspaceId } } }, signal))
+        .resolves.toMatchObject({ ok: true, value: { sessionId: expect.stringMatching(/^codex:/) } })
+      expect(client.request.mock.calls.filter(([method]) => method === 'project/create')).toEqual([
+        ['project/create', { name: 'sandbox', roots: [{ path: '/srv/sandbox' }], idempotencyKey: expect.any(String) }, signal],
+      ])
+      expect(client.request).toHaveBeenCalledWith('thread/start', expect.objectContaining({
+        cwd: '/srv/sandbox', projectId: 'new-project',
+      }), signal)
+    } finally { await target.close() }
+  })
+
   it('forwards CodeX workspace files and terminal calls to the Host carrier', async () => {
     const client = fakeCodex()
     const hostCarrier = {

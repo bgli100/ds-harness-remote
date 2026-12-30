@@ -1,3 +1,5 @@
+import { SafeCodedError } from '../safe-error.js'
+import { uuidV7 } from '../ids.js'
 import { virtualWorkspaceEnvironment } from '../virtual-harness-core.js'
 export { virtualWorkspaceEnvironment as nativeEnvironment } from '../virtual-harness-core.js'
 import type { DisplaySession } from '@ds-harness-remote/client-core'
@@ -28,6 +30,17 @@ export interface CodexVirtualWorkspaceView {
 
 export function codexProjectWorkspaceId(projectId: string): string {
   return `${CODEX_WORKSPACE_PREFIX}project:${projectId}`
+}
+
+export async function registerCodexWorkspace(client: CodexClientLike, path: string, signal?: AbortSignal): Promise<string> {
+  const result = record(await client.request('project/create', {
+    name: basename(path),
+    roots: [{ path }],
+    idempotencyKey: uuidV7(),
+  }, signal))
+  const projectId = string(record(result.project).id)
+  if (!projectId) throw new SafeCodedError('INVALID_MESSAGE', 'The Host returned an invalid CodeX project.')
+  return codexProjectWorkspaceId(projectId)
 }
 
 interface CodexProjectRoot {

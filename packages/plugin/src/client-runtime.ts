@@ -41,10 +41,10 @@ import {
 } from './client-workspace-queries.js'
 import type { CodexVirtualWorkspaceView } from './codex/virtual-harness.js'
 import {
-  codexProjectWorkspaceId,
   CodexVirtualHarness,
   discoverCodexVirtualWorkspaces,
 } from './codex/virtual-harness.js'
+import { registerCodexWorkspace } from './codex/virtual-catalog.js'
 import { CodexManualOrder } from './codex/virtual-order.js'
 import { codexImageDimensions } from './codex/codex-image-codec.js'
 import type { ResolvedConfig } from './config.js'
@@ -1294,17 +1294,9 @@ export class ClientModeRuntime {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Host does not provide CodeX workspaces.')
     }
     this.assertLocalHarnessCarrierAvailable()
-    const result = record(await new CodexRemoteClient(remote.client).request('project/create', {
-      name: remoteWorkspaceTitle(trimmedPath),
-      roots: [{ path: trimmedPath }],
-      idempotencyKey: uuidV7(),
-    }, signal))
-    const project = record(result.project)
+    const workspaceId = await registerCodexWorkspace(new CodexRemoteClient(remote.client), trimmedPath, signal)
     this.assertRemoteCurrent(remote, signal)
-    if (typeof project.id !== 'string' || project.id.length === 0) {
-      throw new ClientModeError('INVALID_MESSAGE', 'The Host returned an invalid CodeX project.')
-    }
-    return this.openCodexWorkspace(targetDeviceId, codexProjectWorkspaceId(project.id), signal)
+    return this.openCodexWorkspace(targetDeviceId, workspaceId, signal)
   }
 
   async listCursorWorkspaces(targetDeviceId: string, signal?: AbortSignal, backend = 'cursor'): Promise<AcpVirtualWorkspaceView[]> {

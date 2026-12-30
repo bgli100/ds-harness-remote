@@ -41,6 +41,7 @@ import {
   nativeVisibleWorkspaces,
   nativeWorkspace,
   nativeWorkspaceBaseline,
+  registerCodexWorkspace,
 } from './virtual-catalog.js'
 import type { CodexImageAttachmentEntry, FollowState, PendingApproval } from './virtual-contract.js'
 import { codexThreadPages } from './thread-pages.js'
@@ -400,7 +401,14 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case 'session/openWorkspacePath': return business(failure('bad-request', 'Opening Host paths is unavailable in CodeX mode.'))
         case 'host/describe': return business(success(await this.describeHost(signal)))
         case 'host/listDirectory': return business(await this.listDirectory(requestArg(args), signal))
-        case 'directoryPicker/list': return business(await this.listDirectory(requestArg(args), signal))
+        case 'directoryPicker/list': {
+          // The Workspace picker uses the same Host browser as the Remote dialog.
+          // Thread-scoped directory requests continue through host/listDirectory.
+          if (this.projectManagement && this.hostCarrier !== undefined) {
+            return await this.hostCarrier.dispatch(endpoint, payload, signal)
+          }
+          return business(await this.listDirectory(requestArg(args), signal))
+        }
         case 'skills/list': return business(success({ items: [] }))
         case 'job/kill': return this.hostCarrier === undefined ? business(success({ outcome: 'already-finished' })) : await this.hostCarrier.dispatch(endpoint, payload, signal)
         case 'permissionPresets/catalog': return ok(codexPermissionCatalog(this.messages))
@@ -898,7 +906,21 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const catalog = await this.currentCatalog(signal)
     const existing = catalog.workspaces.find(item => item.path === path)
     if (existing !== undefined) return success({ workspace: nativeWorkspace(existing), created: false })
-    return failure('workspace-not-found', 'The selected directory is not visible to CodeX Remote.')
+    if (!this.projectManagement) {
+      return failure('workspace-not-found', 'The selected directory is not visible to CodeX Remote.')
+    }
+    signal.throwIfAborted()
+    const workspaceId = await registerCodexWorkspace(this.client, path, signal)
+    const updated = await this.refreshCatalog(signal, true)
+    const workspace = updated.workspaces.find(item => item.workspaceId === workspaceId)
+    if (workspace === undefined) {
+      return failure('workspace-not-found', 'The Host registered the CodeX project, but it is not visible in the workspace catalog.')
+    }
+    signal.throwIfAborted()
+    if (this.closed) throw new Error('The CodeX workspace is closed.')
+    this.selectedWorkspaceId = workspaceId
+    this.publishWorkspaceBaseline(updated)
+    return success({ workspace: nativeWorkspace(workspace), created: true })
   }
 
   private async renameWorkspace(request: JsonRecord): Promise<unknown> {

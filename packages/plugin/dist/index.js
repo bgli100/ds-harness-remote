@@ -93433,6 +93433,16 @@ var MAX_CODEX_PAGES = 32;
 function codexProjectWorkspaceId(projectId) {
   return `${CODEX_WORKSPACE_PREFIX}project:${projectId}`;
 }
+async function registerCodexWorkspace(client, path, signal) {
+  const result = record5(await client.request("project/create", {
+    name: basename2(path),
+    roots: [{ path }],
+    idempotencyKey: uuidV7()
+  }, signal));
+  const projectId = string4(record5(result.project).id);
+  if (!projectId) throw new SafeCodedError("INVALID_MESSAGE", "The Host returned an invalid CodeX project.");
+  return codexProjectWorkspaceId(projectId);
+}
 async function discoverCodexVirtualWorkspaces(client, signal, order = "source") {
   const { workspaces, projects, sessions } = await loadCatalog(client, signal);
   if (order === "source") return workspaces;
@@ -95647,8 +95657,12 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           return business2(success2(await this.describeHost(signal)));
         case "host/listDirectory":
           return business2(await this.listDirectory(requestArg(args), signal));
-        case "directoryPicker/list":
+        case "directoryPicker/list": {
+          if (this.projectManagement && this.hostCarrier !== void 0) {
+            return await this.hostCarrier.dispatch(endpoint, payload, signal);
+          }
           return business2(await this.listDirectory(requestArg(args), signal));
+        }
         case "skills/list":
           return business2(success2({ items: [] }));
         case "job/kill":
@@ -96095,7 +96109,21 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const catalog = await this.currentCatalog(signal);
     const existing = catalog.workspaces.find((item) => item.path === path);
     if (existing !== void 0) return success2({ workspace: nativeWorkspace2(existing), created: false });
-    return failure3("workspace-not-found", "The selected directory is not visible to CodeX Remote.");
+    if (!this.projectManagement) {
+      return failure3("workspace-not-found", "The selected directory is not visible to CodeX Remote.");
+    }
+    signal.throwIfAborted();
+    const workspaceId = await registerCodexWorkspace(this.client, path, signal);
+    const updated = await this.refreshCatalog(signal, true);
+    const workspace2 = updated.workspaces.find((item) => item.workspaceId === workspaceId);
+    if (workspace2 === void 0) {
+      return failure3("workspace-not-found", "The Host registered the CodeX project, but it is not visible in the workspace catalog.");
+    }
+    signal.throwIfAborted();
+    if (this.closed) throw new Error("The CodeX workspace is closed.");
+    this.selectedWorkspaceId = workspaceId;
+    this.publishWorkspaceBaseline(updated);
+    return success2({ workspace: nativeWorkspace2(workspace2), created: true });
   }
   async renameWorkspace(request3) {
     return failure3("workspace-read-only", `CodeX virtual Workspace ${string4(request3.workspaceId) ?? ""} cannot be renamed.`);
@@ -110308,17 +110336,9 @@ var ClientModeRuntime = class {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
     }
     this.assertLocalHarnessCarrierAvailable();
-    const result = record4(await new CodexRemoteClient(remote.client).request("project/create", {
-      name: remoteWorkspaceTitle(trimmedPath),
-      roots: [{ path: trimmedPath }],
-      idempotencyKey: uuidV7()
-    }, signal));
-    const project2 = record4(result.project);
+    const workspaceId = await registerCodexWorkspace(new CodexRemoteClient(remote.client), trimmedPath, signal);
     this.assertRemoteCurrent(remote, signal);
-    if (typeof project2.id !== "string" || project2.id.length === 0) {
-      throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid CodeX project.");
-    }
-    return this.openCodexWorkspace(targetDeviceId, codexProjectWorkspaceId(project2.id), signal);
+    return this.openCodexWorkspace(targetDeviceId, workspaceId, signal);
   }
   async listCursorWorkspaces(targetDeviceId, signal, backend = "cursor") {
     const remote = await this.ensureConnected(targetDeviceId, signal);
