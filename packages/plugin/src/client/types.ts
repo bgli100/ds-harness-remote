@@ -189,6 +189,7 @@ export interface RemoteWorkspaceSelection {
   workspaceId: string
   backend?: string
   sessionId?: string
+  restoreForeground?: true
 }
 
 export interface WorkspacesClientServiceLike {

@@ -11538,7 +11538,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return feed.subscribe((status) => {
       if (status.controlUnavailable === !0) return;
       let recovered = status.mode === "remote" && status.connected === !0 && previous?.mode === "remote" && previous.target?.deviceId === status.target?.deviceId && status.recoveryGeneration !== void 0 && status.recoveryGeneration !== previous.recoveryGeneration;
-      previous = status, recovered && reconnect();
+      previous = status, recovered && reconnect(status);
     });
   }
 
@@ -11837,7 +11837,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             console.warn("ds-harness-remote: status event stream unavailable, polling status instead:", reason);
           }
         });
-        if (isHostcTunnel || ctx.effect(
+        isHostcTunnel || ctx.effect(
           () => followCodexLocale(ctx.locale, statusFeed, (locale) => control("codex.commands.locale", { locale })),
           "ds-harness-remote: Codex command language"
         ), ctx.inject(["fileUpload"], (uploadContext) => {
@@ -11846,7 +11846,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             () => installRemoteUploadCarrier(service, statusFeed, originalPluginFetch.bind(page), pageDocument.baseURI, t),
             "ds-harness-remote: attachment upload carrier"
           );
-        }), ctx.effect(() => () => statusFeed.close(), "ds-harness-remote: status stream"), ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), "ds-harness-remote: carrier recovery"), !isHostcTunnel) {
+        }), ctx.effect(() => () => statusFeed.close(), "ds-harness-remote: status stream");
+        let foregroundBeforeReset;
+        if (ctx.effect(() => subscribeRemoteRecovery(statusFeed, (status) => {
+          foregroundBeforeReset = { status, sessionId: currentDesktopSessionId() }, ctx.connection.reconnect?.();
+        }), "ds-harness-remote: carrier recovery"), !isHostcTunnel) {
           let model = ctx.workspaces.list;
           typeof model.replaceBaseline == "function" && ctx.effect(() => installCodexWorkspaceSync(statusFeed, model), "ds-harness-remote: Codex workspace updates");
         }
@@ -11861,15 +11865,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           let conversation = previewContext.get("uiConversation"), sidebar = previewContext.get("sidebarRight");
           typeof conversation?.binding != "function" || typeof sidebar?.openResource != "function" || previewContext.effect(() => installMessageFilePreview(statusFeed, conversation, sidebar), "ds-harness-remote: message file preview");
         }), ctx.effect(() => {
-          let disposed = !1, unsubscribeWorkspaces, unsubscribeSessions, selection, restoringSession = !1, opening = !1, reconcile = () => {
+          let disposed = !1, unsubscribeWorkspaces, unsubscribeSessions, selection, restoringSession = !1, foregroundSessionId, opening = !1, reconcile = () => {
             if (disposed || opening || selection === void 0) return;
-            let pending = selection, workspaceSnapshot = ctx.workspaces.list.getSnapshot();
-            if (!workspacesReady(workspaceSnapshot) || !workspaceSnapshot.items.some((workspace) => workspace.workspaceId === pending.workspaceId)) return;
+            let pending = selection, intendedId = foregroundSessionId ?? pending.sessionId, workspaceSnapshot = ctx.workspaces.list.getSnapshot();
+            if (!workspacesReady(workspaceSnapshot) || foregroundSessionId === void 0 && !workspaceSnapshot.items.some((workspace) => workspace.workspaceId === pending.workspaceId)) return;
             let sessionSnapshot = ctx.sessions.list.getSnapshot();
-            if (pending.sessionId !== void 0 && !sessionSnapshot.ids.includes(pending.sessionId) && (restoringSession || sessionSnapshot.phase !== "ready")) return;
+            if (intendedId !== void 0 && !sessionSnapshot.ids.includes(intendedId) && (restoringSession || sessionSnapshot.phase !== "ready")) return;
             opening = !0, selection = void 0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
-            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending, listed = pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId), alreadyOpen = restoringSession && listed && !!ctx.sessions.retainInfo?.(pending.sessionId).getSnapshot().retainedBy.mainView;
-            (listed ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
+            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending, listed = intendedId !== void 0 && sessionSnapshot.ids.includes(intendedId), activeId = currentDesktopSessionId(), retainedInMainView = (id) => !!ctx.sessions.retainInfo?.(id).getSnapshot().retainedBy.mainView, alreadyOpen = restoringSession && listed && (retainedInMainView(intendedId) || foregroundSessionId !== void 0 && activeId !== void 0 && activeId !== intendedId && retainedInMainView(activeId));
+            (listed ? Promise.resolve(intendedId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
               disposed || (alreadyOpen || await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation), !disposed && (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
               })));
             }).catch(() => {
@@ -11882,7 +11886,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             let recovered = statusHandled && status.connected === !0 && status.mode === "remote" && status.recoveryGeneration !== void 0 && status.recoveryGeneration !== recoveryGeneration;
             if (statusHandled && !recovered) return;
             let pending = statusHandled ? status.workspaceSelection : mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
-            statusHandled = !0, recoveryGeneration = status.recoveryGeneration, !(status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId) && (recovered && pending.backend === "codex" && pending.sessionId === void 0 || (selection = pending, restoringSession = recovered, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile()));
+            if (statusHandled = !0, recoveryGeneration = status.recoveryGeneration, status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId) return;
+            let restoreForeground = pending.backend === "codex" && pending.notification === void 0 && (recovered || pending.restoreForeground === !0), foreground = foregroundBeforeReset?.status === status ? foregroundBeforeReset.sessionId : currentDesktopSessionId();
+            foregroundSessionId = restoreForeground && foreground?.startsWith("codex:") ? foreground : void 0, !(restoreForeground && foregroundSessionId === void 0) && (selection = pending, restoringSession = recovered || restoreForeground, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
           });
           return () => {
             disposed = !0, unsubscribeStatus(), unsubscribeWorkspaces?.(), unsubscribeSessions?.();

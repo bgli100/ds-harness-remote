@@ -5,7 +5,7 @@
 | 验收范围 | 自动化入口 | 跨端检查 |
 | --- | --- | --- |
 | 凭据刷新、设备发现和版本 | `server-api.test.ts`、`client-runtime.test.ts`、`host-pairing.test.ts` | PC 冷启动能读取 Host 列表。模拟直连刷新失败后检查配置的 TLS 线路，核对在线状态、DSH 版本和插件版本。 |
-| 私有 TURN、重连和热重载 | `client-reconnect.test.ts`、`client-reconnect-relay.test.ts`、`host-reconnect-recovery.test.ts`、`hmr-safe-settings.test.ts`、`adaptive-transport.test.ts` | PC 通过配置的私有 TURN 连接。从空工作区进入 Remote，再从侧栏打开另一工作区的会话。断线和重载后仍恢复这条会话。列表暂缺会话时保留恢复目标，待发送消息只交付一次。 |
+| 私有 TURN、重连和热重载 | `workspace-selection-resume.test.ts`、`client-reconnect.test.ts`、`client-reconnect-relay.test.ts`、`host-reconnect-recovery.test.ts`、`hmr-safe-settings.test.ts`、`adaptive-transport.test.ts` | PC 通过配置的私有 TURN 连接。从空工作区进入 Remote，再从侧栏打开另一工作区的会话。后台继续读取另一条最近查看的会话时，断线和重载后仍恢复前台会话。列表暂缺会话时保留恢复目标，待发送消息只交付一次。 |
 | 会话分类、归属和排序 | `workspace-carrier-compat.test.ts`、`workspace-selection-resume.test.ts`、`codex-domain.test.ts`、`codex-virtual-harness.test.ts`、`hive.test.ts` | 手机在非默认工作区创建 Codex 会话。PC 将其放到正确 Codex 工作区并按活动时间刷新，保留原有未分组语义。PC 选择工作区后保持选择，可以新建会话并收到 Codex 更新的标题。 |
 | 历史、实时状态和去重 | `codex-client.test.ts`、`codex-virtual-harness.test.ts`、`session-history-cache.test.ts`、`codex-subsystems.test.ts`、`hive.test.ts` | 连续切换会话、工作区和连接，打开运行中与已结束的会话，确认历史和分页都会加载。重连时同时恢复多路历史读取，核对同一连接的传输排队、取消后释放名额，以及剩余请求继续加载。PC 与手机交错发送，两边实时显示一次，顺序与会话归属正确。完成或打断后会话和侧栏停止转动，旧消息不会在末尾重播。 |
 | 模型、思考档、标题和额度 | `codex-virtual-harness.test.ts`、`codex-auto-title.test.ts`、`client-control.test.ts`、`hive.test.ts` | DSH Go 单独冷启动即可读模型和思考档。两端切换模型和思考档后确认下一轮生效。核对正式标题同步、PC 底栏周额度及重置时间、手机所支持的账号接口与 `/quota`。 |

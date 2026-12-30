@@ -11,17 +11,24 @@ async function resumeSelection(input: {
   storedSelection: Record<string, unknown>
   backend?: string
   unavailableFirst?: boolean
+  reconnect?: boolean
+  foreground?: string
+  absentFromCatalog?: boolean
 }): Promise<{ opened: string[]; connected: string[] }> {
   let loaded: { factory: (require: (id: string) => unknown) => { apply: (ctx: unknown) => void } } | undefined
   const store = new Map<string, string>([
     [pendingWorkspaceSelectionKey, JSON.stringify(input.storedSelection)],
   ])
+  let foreground = input.foreground
   const opened: string[] = []
   const connected: string[] = []
   vi.stubGlobal('window', {
     __ModuleLoader__: { load: (entry: typeof loaded) => { loaded = entry } },
     location: { hostname: 'localhost', protocol: 'http:', origin: 'http://localhost:3000' },
     fetch: vi.fn(async () => new Response(null, { status: 204 })),
+    localStorage: {
+      getItem: (key: string) => key === 'dsh.sessions.current' ? JSON.stringify({ sessionId: foreground }) : null,
+    },
     sessionStorage: {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => { store.set(key, value) },
@@ -55,6 +62,7 @@ async function resumeSelection(input: {
     target: { deviceId: 'host-a', name: 'Host A' },
     ...(input.backend === undefined ? {} : { backend: input.backend }),
     workspaceSelection: input.hostSelection,
+    recoveryGeneration: input.reconnect ? 1 : 0,
   }
   class FakeEventSource {
     onmessage: ((event: { data: string }) => void) | null = null
@@ -73,6 +81,10 @@ async function resumeSelection(input: {
               hostAuthorizationAvailable: false,
             }),
           })
+        }
+        if (input.reconnect) {
+          this.onmessage?.({ data: JSON.stringify({ ...statusValue, workspaceSelection: undefined, recoveryGeneration: 0 }) })
+          this.onmessage?.({ data: JSON.stringify({ ...statusValue, connected: false, workspaceSelection: undefined, recoveryGeneration: 0 }) })
         }
         this.onmessage?.({ data: JSON.stringify(statusValue) })
       })
@@ -107,6 +119,9 @@ async function resumeSelection(input: {
   const cleanups: Array<() => void> = []
   const ctx = {
     connection: {
+      // The carrier reset may update the native navigation snapshot before
+      // the selection listener runs. Recovery must use the pre-reset view.
+      reconnect: () => { foreground = 'codex:cve' },
       rpc: {
         call: vi.fn(async (_channel: string, endpoint: string) => {
           if (endpoint === 'status') {
@@ -127,7 +142,7 @@ async function resumeSelection(input: {
     get: () => undefined,
     workspaces: {
       list: {
-        getSnapshot: () => ({ items: [{ workspaceId: String(input.hostSelection.workspaceId) }], baselinesReady: true }),
+        getSnapshot: () => ({ items: [{ workspaceId: input.foreground ? 'gateway-workspace' : String(input.hostSelection.workspaceId) }], baselinesReady: true }),
         subscribe: () => () => undefined,
       },
       connectWorkspace: vi.fn(async (workspaceId: string) => {
@@ -138,7 +153,8 @@ async function resumeSelection(input: {
     },
     sessions: {
       list: {
-        getSnapshot: () => ({ ids: ['sess-default', 'sess-old', 'sess-target'], phase: 'ready' }),
+        getSnapshot: () => ({ ids: ['sess-default', 'sess-old', 'sess-target', 'codex:cve',
+          ...(input.absentFromCatalog ? [] : ['codex:gateway'])], phase: 'ready' }),
         subscribe: () => () => undefined,
       },
     },
@@ -155,7 +171,9 @@ async function resumeSelection(input: {
   clientModule.apply(ctx)
   try {
     await flushMicrotasks()
-    await vi.waitFor(() => { expect(opened.length + connected.length).toBeGreaterThan(0) })
+    if (!input.absentFromCatalog) {
+      await vi.waitFor(() => { expect(opened.length + connected.length).toBeGreaterThan(0) })
+    }
     return { opened, connected }
   } finally {
     for (const cleanup of cleanups) cleanup()
@@ -166,6 +184,31 @@ describe('workspace selection resume', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it.each(['reconnect', 'hot reload'] as const)('keeps the foreground Codex conversation on %s', async transition => {
+    const result = await resumeSelection({
+      hostSelection: { targetDeviceId: 'host-a', workspaceId: 'cve-workspace',
+        backend: 'codex', sessionId: 'codex:cve', restoreForeground: true },
+      storedSelection: {},
+      backend: 'codex',
+      foreground: 'codex:gateway',
+      reconnect: transition === 'reconnect',
+    })
+    expect(result).toEqual({ opened: ['codex:gateway'], connected: [] })
+  })
+
+  it('waits for the foreground Codex conversation when only a background thread is listed', async () => {
+    const result = await resumeSelection({
+      hostSelection: { targetDeviceId: 'host-a', workspaceId: 'gateway-workspace',
+        backend: 'codex', sessionId: 'codex:cve', restoreForeground: true },
+      storedSelection: {},
+      backend: 'codex',
+      foreground: 'codex:gateway',
+      reconnect: true,
+      absentFromCatalog: true,
+    })
+    expect(result).toEqual({ opened: [], connected: [] })
   })
 
   it('opens the stored notification session after a cross-workspace reload', async () => {

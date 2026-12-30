@@ -110097,7 +110097,7 @@ var ClientModeRuntime = class {
       if (workspace2.sessionId !== void 0) {
         this.codexOpenedSessions.set(JSON.stringify([targetDeviceId, workspace2.workspaceId]), workspace2.sessionId);
       }
-      await this.openCodexWorkspace(targetDeviceId, workspace2.workspaceId, signal, workspace2.sessionId);
+      await this.openCodexWorkspace(targetDeviceId, workspace2.workspaceId, signal, { sessionId: workspace2.sessionId });
     } else if (workspace2 !== void 0) {
       await this.openCursorWorkspace(targetDeviceId, workspace2.workspaceId, signal, workspace2.backend);
     } else {
@@ -110230,7 +110230,7 @@ var ClientModeRuntime = class {
     this.codexViews.get(targetDeviceId)?.order.apply(workspaces);
     return workspaces;
   }
-  async openCodexWorkspace(targetDeviceId, workspaceId, signal, restoreSessionId) {
+  async openCodexWorkspace(targetDeviceId, workspaceId, signal, restore) {
     const generation = ++this.codexOpenGeneration;
     const remote = await this.ensureConnected(targetDeviceId, signal, () => this.codexOpenGeneration === generation);
     const assertCurrent = () => {
@@ -110239,9 +110239,9 @@ var ClientModeRuntime = class {
         throw new ClientModeError("CANCELLED", "The CodeX workspace selection was superseded or disconnected.");
       }
     };
-    return this.mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, false, restoreSessionId);
+    return this.mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, false, restore?.sessionId, restore !== void 0);
   }
-  async mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, recovering = false, restoreSessionId) {
+  async mountCodexWorkspace(remote, workspaceId, assertCurrent, signal, recovering = false, restoreSessionId, restoreForeground = recovering) {
     assertCurrent();
     await this.refreshRemoteFeatures(remote);
     assertCurrent();
@@ -110279,7 +110279,8 @@ var ClientModeRuntime = class {
         targetDeviceId: remote.target.deviceId,
         workspaceId: workspace2.workspaceId,
         backend: "codex",
-        ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId }
+        ...preferredSessionId === void 0 ? {} : { sessionId: preferredSessionId },
+        ...restoreForeground ? { restoreForeground: true } : {}
       };
       this.logger.info("CodeX virtual workspace opened", { targetDeviceId: shortId(remote.target.deviceId) });
       return { ...this.status(), workspace: workspace2 };

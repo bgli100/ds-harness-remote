@@ -2,7 +2,7 @@ import type { RemoteStatus } from './client/types.js'
 import type { StatusFeed } from './status-stream.js'
 
 /** Reopen native read subscriptions after a fresh authenticated carrier is ready. */
-export function subscribeRemoteRecovery(feed: StatusFeed<RemoteStatus>, reconnect: () => void): () => void {
+export function subscribeRemoteRecovery(feed: StatusFeed<RemoteStatus>, reconnect: (status: RemoteStatus) => void): () => void {
   let previous: RemoteStatus | undefined
   return feed.subscribe(status => {
     if (status.controlUnavailable === true) return
@@ -11,6 +11,6 @@ export function subscribeRemoteRecovery(feed: StatusFeed<RemoteStatus>, reconnec
       && status.recoveryGeneration !== undefined
       && status.recoveryGeneration !== previous.recoveryGeneration
     previous = status
-    if (recovered) reconnect()
+    if (recovered) reconnect(status)
   })
 }

@@ -12,7 +12,7 @@ import { createRemoteProgressView, runConnectHostProgress } from './client/progr
 import { createRemotePluginOptions } from './client/settings.js'
 import { installHeaderOverlayClearance } from './client/header-clearance.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
-import { acknowledgeOpenedNotification, installTaskNotifications, openListedSession, type TaskNotificationsPreference } from './client/task-notifications.js'
+import { acknowledgeOpenedNotification, currentDesktopSessionId, installTaskNotifications, openListedSession, type TaskNotificationsPreference } from './client/task-notifications.js'
 import type {
   ClientReact,
   ControlResult,
@@ -487,7 +487,12 @@ window.__ModuleLoader__.load({
           'ds-harness-remote: attachment upload carrier')
       })
       ctx.effect(() => () => statusFeed.close(), 'ds-harness-remote: status stream')
-      ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), 'ds-harness-remote: carrier recovery')
+      let foregroundBeforeReset: { status: RemoteStatus; sessionId?: string } | undefined
+      ctx.effect(() => subscribeRemoteRecovery(statusFeed, status => {
+        // Save the native selection before resetting carriers can publish a new baseline.
+        foregroundBeforeReset = { status, sessionId: currentDesktopSessionId() }
+        ctx.connection.reconnect?.()
+      }), 'ds-harness-remote: carrier recovery')
       if (!isHostcTunnel) {
         const model = ctx.workspaces.list as typeof ctx.workspaces.list & Parameters<typeof installCodexWorkspaceSync>[1]
         if (typeof model.replaceBaseline === 'function') {
@@ -519,16 +524,18 @@ window.__ModuleLoader__.load({
         let unsubscribeSessions: (() => void) | undefined
         let selection: RemoteWorkspaceSelection | undefined
         let restoringSession = false
+        let foregroundSessionId: string | undefined
         let opening = false
 
         const reconcile = (): void => {
           if (disposed || opening || selection === undefined) return
           const pending = selection
+          const intendedId = foregroundSessionId ?? pending.sessionId
           const workspaceSnapshot = ctx.workspaces.list.getSnapshot()
-          if (!workspacesReady(workspaceSnapshot)
-            || !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId)) return
+          if (!workspacesReady(workspaceSnapshot) || (foregroundSessionId === undefined
+            && !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId))) return
           const sessionSnapshot = ctx.sessions.list.getSnapshot()
-          if (pending.sessionId !== undefined && !sessionSnapshot.ids.includes(pending.sessionId)
+          if (intendedId !== undefined && !sessionSnapshot.ids.includes(intendedId)
             && (restoringSession || sessionSnapshot.phase !== 'ready')) return
 
           opening = true
@@ -544,11 +551,16 @@ window.__ModuleLoader__.load({
             ? navigation.connectWorkspace(workspaceId)
             : ctx.workspaces.connectWorkspace(workspaceId)
           const { notification, ...selectionToConsume } = pending
-          const listed = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
-          const alreadyOpen = restoringSession && listed
-            && Boolean(ctx.sessions.retainInfo?.(pending.sessionId!).getSnapshot().retainedBy.mainView)
+          const listed = intendedId !== undefined && sessionSnapshot.ids.includes(intendedId)
+          const activeId = currentDesktopSessionId()
+          const retainedInMainView = (id: string): boolean =>
+            Boolean(ctx.sessions.retainInfo?.(id).getSnapshot().retainedBy.mainView)
+          // Preserve a newer foreground navigation while the restored catalog was loading.
+          const alreadyOpen = restoringSession && listed && (retainedInMainView(intendedId)
+            || (foregroundSessionId !== undefined && activeId !== undefined && activeId !== intendedId
+              && retainedInMainView(activeId)))
           // A workspace default must never stand in for the notification target.
-          const open = listed ? Promise.resolve(pending.sessionId!)
+          const open = listed ? Promise.resolve(intendedId)
             : notification ? Promise.reject(new Error('Session unavailable'))
               : connectWorkspace(pending.workspaceId)
           void open.then(async sessionId => {
@@ -583,10 +595,14 @@ window.__ModuleLoader__.load({
           recoveryGeneration = status.recoveryGeneration
           if (status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
-          // Carrier recovery without an existing Thread must not create a draft.
-          if (recovered && pending.backend === 'codex' && pending.sessionId === undefined) return
+          const restoreForeground = pending.backend === 'codex' && pending.notification === undefined
+            && (recovered || pending.restoreForeground === true)
+          const foreground = foregroundBeforeReset?.status === status
+            ? foregroundBeforeReset.sessionId : currentDesktopSessionId()
+          foregroundSessionId = restoreForeground && foreground?.startsWith('codex:') ? foreground : undefined
+          if (restoreForeground && foregroundSessionId === undefined) return
           selection = pending
-          restoringSession = recovered
+          restoringSession = recovered || restoreForeground
           unsubscribeWorkspaces?.()
           unsubscribeSessions?.()
           unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile)
