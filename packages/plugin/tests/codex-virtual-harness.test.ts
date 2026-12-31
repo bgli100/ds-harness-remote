@@ -1095,38 +1095,67 @@ describe('CodexVirtualHarness', () => {
     } })))
   })
 
-  it('keeps a contiguous desktop journal when a replacement connection reads fewer records than live events', async () => {
+  it.each(['reconnect', 'hot reload'] as const)('keeps image history and the live cursor after %s', async mode => {
     const cache = new CodexSessionHistoryCache()
-    const client = fakeCodex()
+    const threadId = 'thr_image'
+    const address = { kind: 'session', sessionId: `codex:${threadId}` }
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lJihxwAAAABJRU5ErkJggg=='
+    const client = fakeCodex([{
+      ...codexThread(threadId, '/workspace/repo', 'Image history'),
+      turns: [
+        { id: 'old', status: 'completed', items: [{
+          id: 'earliest', type: 'userMessage', content: [{ type: 'image', url: `data:image/png;base64,${data}` }],
+        }] },
+        { id: 'latest', status: 'completed', items: [{
+          id: 'recent', type: 'userMessage', content: [{ type: 'text', text: 'Next' }],
+        }] },
+      ],
+    }])
     const host = { deviceId: 'host-1', name: 'Host' }
     const controller = new AbortController()
-    const address = { kind: 'session', sessionId: 'codex:thr_1' }
-    const payload = { args: { request: { address } } }
+    const payload = { args: { request: { address, maxMessages: 1 } } }
     const first = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
-    const second = new CodexVirtualHarness(client, host, 'v3', undefined, cache)
+    let second: CodexVirtualHarness | undefined
     try {
       const stream = (await first.open('session/follow', payload, controller.signal))[Symbol.asyncIterator]()
       const original = (await stream.next()).value
-      client.emit('thr_1', { method: 'turn/started', params: { turn: { id: 'turn_live', items: [] } } })
+      client.emit(threadId, { method: 'turn/started', params: { turn: { id: 'turn_live', items: [] } } })
       await stream.next()
       const last = (await stream.next()).value.event.seq
       expect(last).toBe(original.cursor + 2)
       await first.close()
+      cache.clearPages()
+      const reopenedCache = mode === 'reconnect' ? cache : new CodexSessionHistoryCache()
+      if (mode === 'hot reload') reopenedCache.restoreJournals(cache.snapshotJournals())
+      second = new CodexVirtualHarness(client, host, 'v3', undefined, reopenedCache)
+
       const resumed = (await second.open('session/follow', payload, controller.signal))[Symbol.asyncIterator]()
       const snapshot = (await resumed.next()).value
       expect(snapshot.cursor).toBe(last)
       expect(snapshot.projections.asOfSeq).toBe(last)
       expect(snapshot.records.at(-1).event.seq).toBe(last)
+      expect(snapshot.hasMore).toBe(true)
+
+      const firstVisibleSeq = snapshot.records[0].event.seq
       const page = await second.dispatch('session/page', {
-        args: { request: { address, beforeSeq: last, throughSeq: last } },
+        args: { request: { address, beforeSeq: firstVisibleSeq, throughSeq: last } },
       }, controller.signal)
-      expect(page).toMatchObject({ ok: true, value: { cursor: last, records: snapshot.records.slice(0, -1) } })
-      client.emit('thr_1', { method: 'turn/started', params: { turn: { id: 'turn_next', items: [] } } })
+      expect(page).toMatchObject({ ok: true, value: { cursor: last, hasMore: false, records: expect.arrayContaining([
+        expect.objectContaining({ event: expect.objectContaining({
+          type: 'user/message', data: expect.objectContaining({ id: 'earliest', content: [
+            expect.objectContaining({ type: 'image' }),
+          ] }),
+        }) }),
+      ]) } })
+      if (!page.ok) throw new Error('The first image page failed to load.')
+      const earlier = page.value as { records: Array<{ event: { seq: number } }> }
+      expect(earlier.records.at(-1)?.event.seq).toBe(firstVisibleSeq - 1)
+      client.emit(threadId, { method: 'turn/started', params: { turn: { id: 'turn_next', items: [] } } })
       expect((await resumed.next()).value.event.seq).toBe(last + 1)
     } finally {
       controller.abort()
       await first.close()
-      await second.close()
+      await second?.close()
     }
   })
 

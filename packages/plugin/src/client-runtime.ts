@@ -60,6 +60,7 @@ import { RemoteTypertGateway } from './remote-typert-gateway.js'
 import { withWorkspaceEnvironments } from './workspace-carrier-compat.js'
 import {
   AcpSessionHistoryCache,
+  type CodexJournalWatermark,
   type CodexPromptReceipt,
   CodexSessionHistoryCache,
   RemoteSessionHistoryCache,
@@ -121,6 +122,7 @@ export interface DesktopReloadSelection {
   generation: number
   workspace?: { backend: string; workspaceId: string; sessionId?: string }
   promptReceipts?: CodexPromptReceipt[]
+  codexJournals?: Array<[threadId: string, watermark: CodexJournalWatermark]>
 }
 
 interface PeerConnectionSlot {
@@ -1021,9 +1023,10 @@ export class ClientModeRuntime {
       sessionId: codex.sessionId
         ?? this.codexOpenedSessions.get(JSON.stringify([target.deviceId, codex.workspaceId])),
     }
+    const history = this.codexViews.get(target.deviceId)?.history
     return { serverUrl: this.config.serverUrl, targetDeviceId: target.deviceId, targetName: target.name,
       generation: this.recoveryGeneration, workspace,
-      promptReceipts: this.codexViews.get(target.deviceId)?.history.snapshotPromptReceipts() }
+      promptReceipts: history?.snapshotPromptReceipts(), codexJournals: history?.snapshotJournals() }
   }
 
   prepareDesktopReloadSelection(selection: DesktopReloadSelection): void {
@@ -1040,7 +1043,9 @@ export class ClientModeRuntime {
     const { targetDeviceId, workspace } = selection
     const signal = AbortSignal.timeout(30_000)
     if (workspace?.backend === 'codex') {
-      for (const receipt of selection.promptReceipts ?? []) this.codexView(targetDeviceId).history.rememberPrompt(receipt)
+      const history = this.codexView(targetDeviceId).history
+      history.restoreJournals(selection.codexJournals ?? [])
+      for (const receipt of selection.promptReceipts ?? []) history.rememberPrompt(receipt)
       if (workspace.sessionId !== undefined) {
         this.codexOpenedSessions.set(JSON.stringify([targetDeviceId, workspace.workspaceId]), workspace.sessionId)
       }
@@ -1855,7 +1860,7 @@ export class ClientModeRuntime {
     const codexSelection = this.currentCodexSelection()
     this.recoveringCodexSelection = recover ? codexSelection : undefined
     // A fresh carrier must reconcile any turns that advanced while detached.
-    this.codexViews.get(remote.target.deviceId)?.history.clear()
+    this.codexViews.get(remote.target.deviceId)?.history.clearPages()
     this.recoverable = undefined
     this.connected = undefined
     this.attentionFollow.stop()

@@ -84954,6 +84954,15 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   journalOffset(threadId) {
     return this.journals.get(threadId)?.offset ?? 0;
   }
+  snapshotJournals() {
+    return [...this.journals].map(([threadId, watermark]) => [threadId, { ...watermark }]);
+  }
+  restoreJournals(journals) {
+    for (const [threadId, watermark] of journals) {
+      if (watermark.cursor <= (this.journals.get(threadId)?.cursor ?? -Infinity)) continue;
+      touchLru(this.journals, threadId, { ...watermark }, MAX_INVALIDATION_KEYS);
+    }
+  }
   threads = /* @__PURE__ */ new Map();
   promptReceipts = /* @__PURE__ */ new Map();
   reportedPermissions = /* @__PURE__ */ new Map();
@@ -85122,9 +85131,13 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
     for (const [key, receipt] of this.promptReceipts) if (receipt.threadId === threadId) this.promptReceipts.delete(key);
   }
   clear() {
+    this.journals.clear();
+    this.clearPages();
+  }
+  /** Re-read Host history after reconnect and keep the native Session's cursor floor. */
+  clearPages() {
     this.minValidEpoch = ++this.epoch;
     this.invalidatedAt.clear();
-    this.journals.clear();
     this.threads.clear();
     for (const pending of this.pendingPages.values()) {
       pending.settled = true;
@@ -110100,13 +110113,15 @@ var ClientModeRuntime = class {
       workspaceId: codex.workspaceId,
       sessionId: codex.sessionId ?? this.codexOpenedSessions.get(JSON.stringify([target3.deviceId, codex.workspaceId]))
     };
+    const history2 = this.codexViews.get(target3.deviceId)?.history;
     return {
       serverUrl: this.config.serverUrl,
       targetDeviceId: target3.deviceId,
       targetName: target3.name,
       generation: this.recoveryGeneration,
       workspace: workspace2,
-      promptReceipts: this.codexViews.get(target3.deviceId)?.history.snapshotPromptReceipts()
+      promptReceipts: history2?.snapshotPromptReceipts(),
+      codexJournals: history2?.snapshotJournals()
     };
   }
   prepareDesktopReloadSelection(selection) {
@@ -110121,7 +110136,9 @@ var ClientModeRuntime = class {
     const { targetDeviceId, workspace: workspace2 } = selection;
     const signal = AbortSignal.timeout(3e4);
     if (workspace2?.backend === "codex") {
-      for (const receipt of selection.promptReceipts ?? []) this.codexView(targetDeviceId).history.rememberPrompt(receipt);
+      const history2 = this.codexView(targetDeviceId).history;
+      history2.restoreJournals(selection.codexJournals ?? []);
+      for (const receipt of selection.promptReceipts ?? []) history2.rememberPrompt(receipt);
       if (workspace2.sessionId !== void 0) {
         this.codexOpenedSessions.set(JSON.stringify([targetDeviceId, workspace2.workspaceId]), workspace2.sessionId);
       }
@@ -110844,7 +110861,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     const recover = this.recoverable === remote;
     const codexSelection = this.currentCodexSelection();
     this.recoveringCodexSelection = recover ? codexSelection : void 0;
-    this.codexViews.get(remote.target.deviceId)?.history.clear();
+    this.codexViews.get(remote.target.deviceId)?.history.clearPages();
     this.recoverable = void 0;
     this.connected = void 0;
     this.attentionFollow.stop();

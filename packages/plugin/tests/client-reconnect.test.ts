@@ -34,7 +34,7 @@ class Carrier extends BaseTransport {
   }
   getStats() { return { connected: this.connected, mode: this.connected ? 'Relay' as const : 'Disconnected' as const } }
   drop(error?: Error) { this.connected = false; this.emitClose(error) }
-  pushEvent(event: 'harness.remote.frame', data: unknown) { this.emit(encodeMessage(createEvent(event, data))) }
+  pushEvent(event: 'harness.remote.frame' | 'codex.app.frame', data: unknown) { this.emit(encodeMessage(createEvent(event, data))) }
 }
 
 let directory: string | undefined
@@ -118,8 +118,15 @@ async function fixture(enabled = true) {
 
 it('retries a temporary CodeX catalog failure and reopens the same workspace after a host disconnect', async () => {
   const f = await fixture()
+  const history = paginateCodexNativeHistory(projectCodexNativeHistory({
+    id: 'thread', turns: [{ id: 'saved', status: 'completed', items: [
+      { id: 'saved-message', type: 'userMessage', content: [{ type: 'text', text: 'Saved history' }] },
+    ] }],
+  }, 'codex:thread'), {})
   const respond = (request: ReturnType<typeof decodeMessage>) => {
     const { method, params } = request.payload as { method: string; params: { method?: string } }
+    if (method === 'codex.app.transfer.commit') return { kind: 'inline', response: history }
+    if (method.startsWith('codex.app.transfer.') || method.startsWith('codex.app.stream.')) return {}
     if (method === 'harness.transport.describe') return { capabilities: ['harness.remote.v1', 'codex.appserver.v1'] }
     if (method === 'codex.app.call') {
       if (params.method === 'project/list') return { data: [{ id: 'repo', name: 'Repo', roots: [{ path: '/srv/repo' }] }] }
@@ -143,6 +150,20 @@ it('retries a temporary CodeX catalog failure and reopens the same workspace aft
       bytes: Buffer.from(png, 'base64').length, width: 1, height: 1,
     },
   } } } })
+  const followRequest = { args: { request: { address: { kind: 'session', sessionId: 'codex:thread' } } } }
+  const original = (await f.gateway.openWireStream('session/follow', followRequest, signal))[Symbol.asyncIterator]()
+  expect((await original.next()).value).toMatchObject({ type: 'snapshot', cursor: history.cursor })
+  const stream = f.remotes[0]!.carrier.sent.find(request =>
+    (request.payload as { method: string }).method === 'codex.app.stream.open')
+  const streamId = (stream?.payload as { params?: { streamId: string } } | undefined)?.params?.streamId
+  expect(streamId).toBeTruthy()
+  await vi.advanceTimersByTimeAsync(0)
+  f.remotes[0]!.carrier.pushEvent('codex.app.frame', { streamId, frame: {
+    method: 'turn/started', params: { turn: { id: 'live', items: [] } },
+  } })
+  await original.next()
+  expect((await original.next()).value).toMatchObject({ event: { seq: history.cursor + 2 } })
+
   f.connect.mockImplementationOnce(async id => {
     const remote = await f.makeRemote(id)
     f.remotes.at(-1)!.carrier.responseFor = request => {
@@ -174,6 +195,11 @@ it('retries a temporary CodeX catalog failure and reopens the same workspace aft
     const { params } = message.payload as { params?: { method?: string } }
     return params?.method !== 'turn/start' && params?.method !== 'thread/start'
   })).toBe(true)
+
+  const reopened = (await f.gateway.openWireStream('session/follow', followRequest, signal))[Symbol.asyncIterator]()
+  expect((await reopened.next()).value).toMatchObject({ type: 'snapshot', cursor: history.cursor + 2 })
+  await reopened.return?.()
+  await original.return?.()
 
   const desktopSelection = f.runtime.desktopReloadSelection()!
   await f.runtime.setMode('local')

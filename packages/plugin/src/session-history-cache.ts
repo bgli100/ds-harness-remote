@@ -575,10 +575,15 @@ export interface CodexPromptReceipt {
   steerDigest?: string
 }
 
+export interface CodexJournalWatermark {
+  cursor: number
+  offset: number
+}
+
 export class CodexSessionHistoryCache {
   // A live tool can emit many replacements that collapse into one history
   // record. Preserve the published tail across carrier changes on this Host.
-  private readonly journals = new Map<string, { cursor: number; offset: number }>()
+  private readonly journals = new Map<string, CodexJournalWatermark>()
 
   openJournal(threadId: string, nativeCursor: number): number {
     const cursor = Math.max(nativeCursor, this.journals.get(threadId)?.cursor ?? -1)
@@ -594,6 +599,17 @@ export class CodexSessionHistoryCache {
 
   journalOffset(threadId: string): number {
     return this.journals.get(threadId)?.offset ?? 0
+  }
+
+  snapshotJournals(): Array<[threadId: string, watermark: CodexJournalWatermark]> {
+    return [...this.journals].map(([threadId, watermark]) => [threadId, { ...watermark }])
+  }
+
+  restoreJournals(journals: readonly [threadId: string, watermark: CodexJournalWatermark][]): void {
+    for (const [threadId, watermark] of journals) {
+      if (watermark.cursor <= (this.journals.get(threadId)?.cursor ?? -Infinity)) continue
+      touchLru(this.journals, threadId, { ...watermark }, MAX_INVALIDATION_KEYS)
+    }
   }
 
   private readonly threads = new Map<string, CachedCodexThreadHistory>()
@@ -818,9 +834,14 @@ export class CodexSessionHistoryCache {
   }
 
   clear(): void {
+    this.journals.clear()
+    this.clearPages()
+  }
+
+  /** Re-read Host history after reconnect and keep the native Session's cursor floor. */
+  clearPages(): void {
     this.minValidEpoch = ++this.epoch
     this.invalidatedAt.clear()
-    this.journals.clear()
     this.threads.clear()
     for (const pending of this.pendingPages.values()) {
       pending.settled = true
